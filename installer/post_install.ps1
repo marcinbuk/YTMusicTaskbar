@@ -269,8 +269,12 @@ if ($PatchPear) {
         Write-Log "Running Pear Desktop patcher on $asarPath (signedIn=$alreadySignedIn)"
         if (-not $DryRun) {
             $out = & $nodeExe @patchArgs 2>&1
-            foreach ($line in $out) { Write-Log "  $line" }
-            if ($LASTEXITCODE -ne 0) {
+            foreach ($line in $out) {
+                $level = if ("$line" -match "\] (WARNING|ERROR):") { "WARN" } else { "INFO" }
+                Write-Log "  $line" $level
+            }
+            # Exit code 2: the app version is not supported, the app is unchanged and the warning above says so
+            if ($LASTEXITCODE -notin 0, 2) {
                 Write-Log "Pear Desktop patching returned exit code $LASTEXITCODE (widget still works with browser extension)." "WARN"
             }
         }

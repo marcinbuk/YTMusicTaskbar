@@ -37,7 +37,11 @@ timeout /t 2 /nobreak >nul
 
 echo [2/4] Applying Pear Desktop patches ^(background launch, API, playlists, shuffle^)...
 "%NODE%" "%PATCHER%" --configure-config --force
-if errorlevel 1 (
+rem Exit code 2: this YouTube Music version is not supported yet and was left unchanged, so just start it again
+if errorlevel 2 (
+  echo.
+  timeout /t 10 /nobreak >nul
+) else if errorlevel 1 (
   echo.
   echo ERROR: Could not patch Pear Desktop. Make sure YouTube Music Desktop App is installed and closed.
   pause

@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 // Pure Node.js patcher for Pear Desktop (th-ch/youtube-music) app.asar & config.json.
 // Zero external dependencies. Safe, idempotent, preserves app.asar.orig backup.
+// Never changes the version of the installed app: the backup is only used for the version it was made from.
 //
 // Usage:
 //   node patch_pear_asar.mjs [--asar <path>] [--out <path>] [--config <path>]
 //                            [--patches <path>] [--configure-config] [--visible]
 //                            [--restore] [--force] [--quiet]
+//
+// Exit codes: 0 = done, 1 = error, 2 = the patches do not fit this app version, nothing was changed
 
 import fs from "node:fs";
 import path from "node:path";
@@ -14,6 +17,8 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const INTEGRITY_BLOCK_SIZE = 4 * 1024 * 1024;
+
+class PatchMismatchError extends Error {}
 
 function parseArgs(argv) {
   const opts = {
@@ -253,6 +258,67 @@ function isAlreadyPatched(asarPath) {
   }
 }
 
+function readAppVersion(asarPath) {
+  try {
+    const { dataOffset, entries } = readAsar(asarPath);
+    return String(JSON.parse(readAsarFileBuffer(asarPath, dataOffset, entries.get("package.json")).toString("utf8")).version || "");
+  } catch {
+    return "";
+  }
+}
+
+// Applies the manifest in memory. Throws PatchMismatchError when the app's code is not what the patches expect.
+function buildPatchedFiles(spec, srcAsar) {
+  const { dataOffset, entries } = readAsar(srcAsar);
+  const entryKeys = Array.from(entries.keys());
+  const modified = new Map();
+
+  for (const fileSpec of spec.files) {
+    const re = new RegExp(fileSpec.match);
+    const candidates = entryKeys.filter((k) => re.test(k));
+    if (candidates.length === 0) {
+      throw new PatchMismatchError(`Target file not found in ASAR for '${fileSpec.id}' (pattern: ${fileSpec.match}).`);
+    }
+    let matchedKey = null;
+    let text = "";
+    for (const cand of candidates) {
+      const candText = readAsarFileBuffer(srcAsar, dataOffset, entries.get(cand)).toString("utf8");
+      if (candText.includes(fileSpec.edits[0].find)) {
+        matchedKey = cand;
+        text = candText;
+        break;
+      }
+    }
+    if (!matchedKey) {
+      throw new PatchMismatchError(`Patch anchor not found in [${candidates.join(", ")}] (rule '${fileSpec.id}' edit #0).`);
+    }
+    for (let i = 0; i < fileSpec.edits.length; i++) {
+      const { find, replace } = fileSpec.edits[i];
+      const first = text.indexOf(find);
+      if (first === -1) {
+        throw new PatchMismatchError(`Patch anchor not found in ${matchedKey} (rule '${fileSpec.id}' edit #${i}).`);
+      }
+      if (text.indexOf(find, first + 1) !== -1) {
+        throw new PatchMismatchError(`Patch anchor matched multiple times in ${matchedKey} (rule '${fileSpec.id}' edit #${i}).`);
+      }
+      text = text.slice(0, first) + replace + text.slice(first + find.length);
+    }
+    modified.set(matchedKey, Buffer.from(text, "utf8"));
+  }
+  return modified;
+}
+
+function saveBackup(asarPath, origPath) {
+  const tmpPath = `${origPath}.tmp.${process.pid}`;
+  try {
+    fs.copyFileSync(asarPath, tmpPath);
+    fs.renameSync(tmpPath, origPath);
+  } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw err;
+  }
+}
+
 function configurePearConfig(opts) {
   const cfgPath = opts.config;
   fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
@@ -292,11 +358,20 @@ function configurePearConfig(opts) {
 
 function main() {
   const opts = parseArgs(process.argv.slice(2));
+  const origPath = `${opts.asar}.orig`;
+  const hasBackup = fs.existsSync(origPath);
+  const appVersion = readAppVersion(opts.asar);
+  const backupVersion = hasBackup ? readAppVersion(origPath) : "";
+  // The app was updated, or replaced by another version, after the backup had been made
+  const staleBackup = Boolean(appVersion && backupVersion && appVersion !== backupVersion);
 
   if (opts.restore) {
-    const origPath = `${opts.asar}.orig`;
-    if (!fs.existsSync(origPath)) {
+    if (!hasBackup) {
       log(opts, `No backup found at ${origPath}; nothing to restore.`);
+      return;
+    }
+    if (staleBackup) {
+      log(opts, `The backup is from version ${backupVersion}, but version ${appVersion} is installed now; leaving the app as it is.`);
       return;
     }
     fs.copyFileSync(origPath, opts.asar);
@@ -312,71 +387,44 @@ function main() {
   }
 
   const outPath = opts.out || opts.asar;
-  const origPath = `${opts.asar}.orig`;
+  const usableBackup = hasBackup && !staleBackup;
 
-  // Determine clean source ASAR: use .orig backup when patching in place
+  // Determine clean source ASAR: the .orig backup when it matches the installed version, otherwise the app itself
   let srcAsar = opts.asar;
   if (!opts.out) {
-    if (fs.existsSync(origPath)) {
-      if (!opts.force && isAlreadyPatched(opts.asar)) {
-        log(opts, "Pear Desktop app.asar is already patched (use --force to re-apply).");
-        if (opts.configureConfig) configurePearConfig(opts);
-        return;
-      }
-      srcAsar = origPath;
-    } else {
-      if (isAlreadyPatched(opts.asar)) {
-        log(opts, "Pear Desktop app.asar is already patched (no .orig backup present).");
-        if (opts.configureConfig) configurePearConfig(opts);
-        return;
-      }
-      log(opts, `Creating backup: ${origPath}`);
-      fs.copyFileSync(opts.asar, origPath);
-      srcAsar = origPath;
+    if (isAlreadyPatched(opts.asar) && !(opts.force && usableBackup)) {
+      log(opts, `Pear Desktop app.asar is already patched (${usableBackup ? "use --force to re-apply" : "no .orig backup of this version present"}).`);
+      if (opts.configureConfig) configurePearConfig(opts);
+      return;
     }
+    if (usableBackup) srcAsar = origPath;
   }
 
   const spec = JSON.parse(fs.readFileSync(opts.patches, "utf8"));
-  const { dataOffset, entries } = readAsar(srcAsar);
-  const entryKeys = Array.from(entries.keys());
-  const modified = new Map();
+  let modified;
+  try {
+    modified = buildPatchedFiles(spec, srcAsar);
+  } catch (err) {
+    if (!(err instanceof PatchMismatchError)) throw err;
+    console.error(
+      `[patch_pear_asar] WARNING: YouTube Music ${appVersion || "(unknown version)"} is not supported by this version of YTMusicTaskbar ` +
+      `(patches for ${spec.targetApp || "another version"}). The app was left unchanged. ` +
+      `Playlists, shuffle and starting in the background need a newer YTMusicTaskbar. Details: ${err.message}`
+    );
+    process.exitCode = 2;
+    return;
+  }
 
-  for (const fileSpec of spec.files) {
-    const re = new RegExp(fileSpec.match);
-    const candidates = entryKeys.filter((k) => re.test(k));
-    if (candidates.length === 0) {
-      throw new Error(`Target file not found in ASAR for '${fileSpec.id}' (pattern: ${fileSpec.match}). Pear Desktop version may be incompatible.`);
-    }
-    let matchedKey = null;
-    let text = "";
-    for (const cand of candidates) {
-      const candText = readAsarFileBuffer(srcAsar, dataOffset, entries.get(cand)).toString("utf8");
-      if (candText.includes(fileSpec.edits[0].find)) {
-        matchedKey = cand;
-        text = candText;
-        break;
-      }
-    }
-    if (!matchedKey) {
-      throw new Error(`Patch anchor not found in [${candidates.join(", ")}] (rule '${fileSpec.id}' edit #0). Pear Desktop version may have changed.`);
-    }
-    for (let i = 0; i < fileSpec.edits.length; i++) {
-      const { find, replace } = fileSpec.edits[i];
-      const first = text.indexOf(find);
-      if (first === -1) {
-        throw new Error(`Patch anchor not found in ${matchedKey} (rule '${fileSpec.id}' edit #${i}). Pear Desktop version may have changed.`);
-      }
-      if (text.indexOf(find, first + 1) !== -1) {
-        throw new Error(`Patch anchor matched multiple times in ${matchedKey} (rule '${fileSpec.id}' edit #${i}).`);
-      }
-      text = text.slice(0, first) + replace + text.slice(first + find.length);
-    }
-    modified.set(matchedKey, Buffer.from(text, "utf8"));
-    log(opts, `Patched ${matchedKey} (${fileSpec.edits.length} edit${fileSpec.edits.length === 1 ? "" : "s"})`);
+  // Nothing is written before this point. Replace the backup only now that the new original is known to be patchable.
+  if (!opts.out && !usableBackup) {
+    log(opts, staleBackup ? `Updating backup from version ${backupVersion} to ${appVersion}: ${origPath}` : `Creating backup: ${origPath}`);
+    saveBackup(opts.asar, origPath);
+    srcAsar = origPath;
   }
 
   writePatchedAsar(srcAsar, outPath, modified);
-  log(opts, `Successfully wrote patched ASAR: ${outPath}`);
+  log(opts, `Patched ${[...modified.keys()].join(", ")}`);
+  log(opts, `Successfully wrote patched ASAR: ${outPath} (version ${appVersion || "unknown"})`);
 
   if (opts.configureConfig) {
     configurePearConfig(opts);

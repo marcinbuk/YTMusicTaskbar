@@ -28,3 +28,4 @@ CreateFileW
 ReadFile
 WriteFile
 CopyFileW
+SetFileAttributesW

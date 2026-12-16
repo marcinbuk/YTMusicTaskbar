@@ -114,6 +114,8 @@ Type: files; Name: "{userprograms}\{#MyAppName}\Zainstaluj lub napraw Kodi + PiP
 Type: files; Name: "{userprograms}\{#MyAppName}\Ustawienia widżetu (Settings.inc).lnk"
 Type: files; Name: "{userprograms}\{#MyAppName}\Rozszerzenie przeglądarki.lnk"
 Type: files; Name: "{userprograms}\{#MyAppName}\Odinstaluj {#MyAppName}.lnk"
+; The wallpaper plugin gets a new file name with every change because Rainmeter locks loaded DLLs.
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMWall7.dll"
 
 [Files]
 ; Rainmeter skin (preserve the user's Settings.inc and Local.inc on upgrades!)

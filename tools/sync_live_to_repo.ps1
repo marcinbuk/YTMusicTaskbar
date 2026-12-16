@@ -48,7 +48,7 @@ $bridgeFiles = @(
     "ytm_wall_tool.ps1"
 )
 
-$pluginFiles = @("TaskbarTop6.dll", "YTMKeySkip.dll", "YTMQueue22.dll", "YTMSeek.dll", "YTMWall7.dll")
+$pluginFiles = @("TaskbarTop6.dll", "YTMKeySkip.dll", "YTMQueue22.dll", "YTMSeek.dll", "YTMWall8.dll")
 
 $pairs = @()
 foreach ($f in $skinFiles)   { $pairs += @{ Repo = "$RepoRoot\skin\$f";       Live = "$liveSkin\$f";        Label = "skin\$f" } }

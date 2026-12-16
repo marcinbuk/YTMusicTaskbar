@@ -7,7 +7,7 @@ All custom Rainmeter plugins in `plugins/` are 64-bit (`x86_64`) native Windows 
 | Binary | Source File | Purpose |
 |---|---|---|
 | `plugins/YTMQueue22.dll` | `YTMQueue22.c` | Queue, playlists, liked songs, multi-service search, history & Kodi popup WebSocket bridge (`127.0.0.1:8975` / `8976`) |
-| `plugins/YTMWall7.dll` | `YTMWall.c` | Desktop wallpaper from the current song cover or video thumbnail (`Ambient` / `Center` / `Fill`); restores the regular wallpaper when paused |
+| `plugins/YTMWall8.dll` | `YTMWall.c` | Desktop wallpaper from the current song cover or video thumbnail (`Ambient` / `Center` / `Fill`); restores the wallpaper that was set right before playback when paused |
 | `plugins/TaskbarTop6.dll` | `TaskbarTop2.c` | Keeps taskbar widget positioned cleanly above Windows 11 taskbar, hides during fullscreen games/videos |
 | `plugins/YTMKeySkip.dll` | `YTMKeySkip.c` | Global Previous/Next track hotkeys (`PGUP`/`PGDN`) |
 | `bridge/YTMHotkeys.exe` | `YTMHotkeys.c` | Optional elevated-privilege hotkey helper for Administrator / anti-cheat games |
@@ -25,6 +25,15 @@ Build `YTMQueue22.dll`:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\plugins\src\build_queue22.ps1
 ```
+
+Build `YTMWall8.dll` and test it on a simulated desktop (your real wallpaper is not touched):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\plugins\src\build_wall8.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\wallpaper_plugin.tests.ps1
+```
+
+Rainmeter locks loaded DLLs, so give a changed plugin a new number and update its name in `skin/`, `version.json`, `tools/sync_live_to_repo.ps1` and this file. Add the old name to `[InstallDelete]` in `installer/YTMusicTaskbar.iss`.
 
 Manual compile example (freestanding Win64 DLL):
 

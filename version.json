@@ -6,7 +6,7 @@
     "skin": "2.3.1",
     "bridge": "2.3.1",
     "queuePlugin": "YTMQueue22.dll",
-    "wallPlugin": "YTMWall7.dll",
+    "wallPlugin": "YTMWall8.dll",
     "topPlugin": "TaskbarTop6.dll",
     "seekPlugin": "YTMSeek.dll",
     "keySkipPlugin": "YTMKeySkip.dll",

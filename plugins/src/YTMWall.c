@@ -36,6 +36,9 @@ typedef const char* LPCSTR;
 #define ENUM_CURRENT_SETTINGS 0xFFFFFFFFu
 #define SM_CXSCREEN 0
 #define SM_CYSCREEN 1
+#define HKEY_CURRENT_USER ((HANDLE)(INT_PTR)(int)0x80000001)
+#define RRF_RT_REG_SZ 0x00000002u
+#define RRF_RT_REG_DWORD 0x00000010u
 
 /* GDI+ constants */
 #define PixelFormat32bppARGB 0x0026200A
@@ -140,11 +143,15 @@ __declspec(dllimport) HANDLE __stdcall CreateFileW(LPCWSTR lpFileName, DWORD dwD
 __declspec(dllimport) BOOL __stdcall ReadFile(HANDLE hFile, void* lpBuffer, DWORD nNumberOfBytesToRead, DWORD* lpNumberOfBytesRead, void* lpOverlapped);
 __declspec(dllimport) BOOL __stdcall WriteFile(HANDLE hFile, const void* lpBuffer, DWORD nNumberOfBytesToWrite, DWORD* lpNumberOfBytesWritten, void* lpOverlapped);
 __declspec(dllimport) BOOL __stdcall CopyFileW(LPCWSTR lpExistingFileName, LPCWSTR lpNewFileName, BOOL bFailIfExists);
+__declspec(dllimport) BOOL __stdcall SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes);
 
 /* user32.dll */
 __declspec(dllimport) BOOL __stdcall SystemParametersInfoW(UINT uiAction, UINT uiParam, void* pvParam, UINT fWinIni);
 __declspec(dllimport) BOOL __stdcall EnumDisplaySettingsW(LPCWSTR lpszDeviceName, DWORD iModeNum, void* lpDevMode);
 __declspec(dllimport) INT __stdcall GetSystemMetrics(INT nIndex);
+
+/* advapi32.dll */
+__declspec(dllimport) INT __stdcall RegGetValueW(HANDLE hkey, LPCWSTR lpSubKey, LPCWSTR lpValue, DWORD dwFlags, DWORD* pdwType, void* pvData, DWORD* pcbData);
 
 /* gdiplus.dll */
 __declspec(dllimport) INT __stdcall GdiplusStartup(ULONG_PTR* token, const GdiplusStartupInput* input, void* output);
@@ -217,8 +224,9 @@ static HANDLE g_evWork = (HANDLE)0;
 static volatile int g_stop = 0;
 static int g_refCount = 0;
 
-static WCHAR g_origWall[PATH_CAP];
-static int g_origReady = 0;
+/* Used by the worker thread only, or after it has stopped */
+static WCHAR g_origWall[PATH_CAP];   /* the user's own wallpaper, put back when playback stops */
+static WCHAR g_folderWall[PATH_CAP]; /* last MovieFolder picture set by this plugin */
 static WCHAR g_tempDir[260];
 static int g_toggleSlot = 0;
 
@@ -480,53 +488,103 @@ static int read_text_utf16(LPCWSTR path, WCHAR* out, int cap) {
   return j > 0;
 }
 
-static void ensure_orig_wallpaper_saved(void) {
-  if (g_origReady) return;
-  WCHAR appData[220];
-  zero_mem(appData, sizeof(appData));
-  DWORD n = GetEnvironmentVariableW(L"APPDATA", appData, 210);
-  WCHAR txtPath[PATH_CAP];
-  WCHAR pngBackup[PATH_CAP];
-  WCHAR transcoded[PATH_CAP];
-  txtPath[0] = 0; pngBackup[0] = 0; transcoded[0] = 0;
+/* Files in %APPDATA% that survive a restart of Rainmeter */
+#define SAVED_ORIGINAL L"\\Rainmeter\\YTMOriginalWallpaper.txt"
+#define SAVED_FOLDER_PICTURE L"\\Rainmeter\\YTMFolderWallpaper.txt"
+#define BACKUP_PICTURE L"\\Rainmeter\\YTMOriginalWallpaper.png"
+/* Saved instead of a path when the background is a solid color */
+#define NO_PICTURE L"(none)"
 
-  if (n > 0 && n < 210) {
-    wcs_copy(txtPath, PATH_CAP, appData);
-    wcs_append(txtPath, PATH_CAP, L"\\Rainmeter\\YTMOriginalWallpaper.txt");
-    wcs_copy(pngBackup, PATH_CAP, appData);
-    wcs_append(pngBackup, PATH_CAP, L"\\Rainmeter\\YTMOriginalWallpaper.png");
-    wcs_copy(transcoded, PATH_CAP, appData);
-    wcs_append(transcoded, PATH_CAP, L"\\Microsoft\\Windows\\Themes\\TranscodedWallpaper");
+static void appdata_path(WCHAR* out, LPCWSTR suffix) {
+  DWORD n = GetEnvironmentVariableW(L"APPDATA", out, 210);
+  if (n > 0 && n < 210) wcs_append(out, PATH_CAP, suffix);
+  else out[0] = 0;
+}
+
+static void load_saved(LPCWSTR file, WCHAR* out) {
+  WCHAR p[PATH_CAP];
+  appdata_path(p, file);
+  if (!out[0] && p[0]) read_text_utf16(p, out, PATH_CAP);
+}
+
+static void set_saved(LPCWSTR file, WCHAR* value, LPCWSTR newValue) {
+  if (wcs_eq(value, newValue)) return;
+  wcs_copy(value, PATH_CAP, newValue);
+  WCHAR p[PATH_CAP];
+  appdata_path(p, file);
+  if (p[0]) save_text_utf16(p, value);
+}
+
+static int is_solid_color_background(void) {
+  DWORD type = 0, size = sizeof(type);
+  return RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Wallpapers",
+                      L"BackgroundType", RRF_RT_REG_DWORD, (DWORD*)0, &type, &size) == 0 && type == 1;
+}
+
+/* Gives an empty path when there is no picture on the desktop */
+static int query_wallpaper(WCHAR* out) {
+  out[0] = 0;
+  if (!SystemParametersInfoW(SPI_GETDESKWALLPAPER, PATH_CAP, out, 0)) return 0;
+  if (!out[0] && !is_solid_color_background()) {
+    /* Remote sessions can hide the wallpaper. It is still set, so its path is in the registry. */
+    DWORD size = PATH_CAP * sizeof(WCHAR);
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Control Panel\\Desktop", L"Wallpaper", RRF_RT_REG_SZ, (DWORD*)0, out, &size) != 0) out[0] = 0;
   }
+  return 1;
+}
 
-  /* 1. Try existing persistent backup file */
-  if (txtPath[0] && read_text_utf16(txtPath, g_origWall, PATH_CAP) && file_exists(g_origWall)) {
-    g_origReady = 1;
-    return;
-  }
+/* True for pictures that this plugin puts on the desktop: covers and the pictures directly in MovieFolder */
+static int is_own_picture(LPCWSTR path, LPCWSTR movieFolder) {
+  if (wcs_contains_i(path, L"YTMAlbumWallpaper")) return 1;
+  if (g_folderWall[0] && wcs_ieq(path, g_folderWall)) return 1;
+  WCHAR dir[PATH_CAP];
+  wcs_copy(dir, PATH_CAP, path);
+  int n = wcs_len(dir);
+  while (n > 0 && dir[n - 1] != L'\\') n--;
+  while (n > 0 && dir[n - 1] == L'\\') n--;
+  dir[n] = 0;
+  WCHAR folder[PATH_CAP];
+  wcs_copy(folder, PATH_CAP, movieFolder);
+  n = wcs_len(folder);
+  while (n > 0 && folder[n - 1] == L'\\') folder[--n] = 0;
+  return folder[0] && wcs_ieq(dir, folder);
+}
 
-  /* 2. Query current Windows wallpaper */
+/* True for files that Windows or a Store app overwrites and deletes on its own: the current slideshow
+   picture (TranscodedWallpaper is replaced as soon as a cover is set), cached copies, Spotlight images */
+static int is_volatile_picture(LPCWSTR path) {
+  return wcs_contains_i(path, L"\\Microsoft\\Windows\\Themes\\Transcoded") ||
+         wcs_contains_i(path, L"\\Microsoft\\Windows\\Themes\\CachedFiles\\") ||
+         wcs_contains_i(path, L"\\AppData\\Local\\Packages\\");
+}
+
+/* Must run right before this plugin replaces the wallpaper. The user can change it in Windows at any time,
+   even while a cover is shown, so the current one is read every time. */
+static void remember_user_wallpaper(LPCWSTR movieFolder) {
   WCHAR cur[PATH_CAP];
-  zero_mem(cur, sizeof(cur));
-  if (SystemParametersInfoW(SPI_GETDESKWALLPAPER, PATH_CAP, cur, 0) && cur[0] && !wcs_contains_i(cur, L"YTMAlbumWallpaper") && file_exists(cur)) {
-    wcs_copy(g_origWall, PATH_CAP, cur);
-    if (txtPath[0]) save_text_utf16(txtPath, g_origWall);
-    g_origReady = 1;
+  if (!query_wallpaper(cur)) return;
+  if (!cur[0]) {
+    set_saved(SAVED_ORIGINAL, g_origWall, NO_PICTURE);
     return;
   }
-
-  /* 3. Fallback: use or create backup of TranscodedWallpaper */
-  if (pngBackup[0]) {
-    if (!file_exists(pngBackup) && transcoded[0] && file_exists(transcoded)) {
-      CopyFileW(transcoded, pngBackup, 0);
+  if (is_own_picture(cur, movieFolder)) return;
+  int exists = file_exists(cur);
+  if (!exists || is_volatile_picture(cur)) {
+    /* Keep a copy. When the file itself is gone, Windows still has the picture in TranscodedWallpaper. */
+    WCHAR backup[PATH_CAP];
+    appdata_path(backup, BACKUP_PICTURE);
+    if (!exists) appdata_path(cur, L"\\Microsoft\\Windows\\Themes\\TranscodedWallpaper");
+    if (!backup[0] || !file_exists(cur)) return;
+    SetFileAttributesW(backup, FILE_ATTRIBUTE_NORMAL); /* CopyFileW does not overwrite read-only files */
+    int copied = 0;
+    for (int i = 0; i < 5 && !copied; i++) {
+      if (i) Sleep(120); /* Windows may be writing the picture right now */
+      copied = CopyFileW(cur, backup, 0);
     }
-    if (file_exists(pngBackup)) {
-      wcs_copy(g_origWall, PATH_CAP, pngBackup);
-      if (txtPath[0]) save_text_utf16(txtPath, g_origWall);
-      g_origReady = 1;
-      return;
-    }
+    if (!copied) return;
+    wcs_copy(cur, PATH_CAP, backup);
   }
+  set_saved(SAVED_ORIGINAL, g_origWall, cur);
 }
 
 static void get_physical_screen_size(int* outW, int* outH) {
@@ -813,7 +871,7 @@ static void normalize_cover_path(WCHAR* dst, int cap, LPCWSTR raw) {
 static WCHAR g_testLastApplied[PATH_CAP];
 static int g_testApplyCount = 0;
 static int apply_wallpaper_sync(LPCWSTR path) {
-  if (!path || !path[0] || !file_exists(path)) return 0;
+  if (!wcs_eq(path, NO_PICTURE) && !file_exists(path)) return 0;
   wcs_copy(g_testLastApplied, PATH_CAP, path);
   g_testApplyCount++;
   return 1;
@@ -824,10 +882,27 @@ __declspec(dllexport) LPCWSTR __stdcall TestGetMovieFolder(void) { return g_movi
 __declspec(dllexport) int __stdcall TestPickMovie(LPCWSTR folder, WCHAR* out, int cap) { return pick_random_movie_wallpaper(folder, out, cap); }
 #else
 static int apply_wallpaper_sync(LPCWSTR path) {
-  if (!path || !path[0] || !file_exists(path)) return 0;
+  if (wcs_eq(path, NO_PICTURE)) path = L""; /* removes the picture, so the solid color shows again */
+  else if (!file_exists(path)) return 0;
   return SystemParametersInfoW(SPI_SETDESKWALLPAPER, 0, (void*)path, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE) ? 1 : 0;
 }
 #endif
+
+static int apply_folder_picture(LPCWSTR path, LPCWSTR movieFolder) {
+  remember_user_wallpaper(movieFolder);
+  if (!apply_wallpaper_sync(path)) return 0;
+  set_saved(SAVED_FOLDER_PICTURE, g_folderWall, path);
+  return 1;
+}
+
+/* Only replaces a picture set by this plugin. Anything else on the desktop is the user's current choice. */
+static int restore_user_wallpaper(LPCWSTR movieFolder) {
+  WCHAR cur[PATH_CAP];
+  if (query_wallpaper(cur) && !is_own_picture(cur, movieFolder)) return 0;
+  if (!apply_wallpaper_sync(g_origWall)) return 0;
+  set_saved(SAVED_FOLDER_PICTURE, g_folderWall, L"");
+  return 1;
+}
 
 static DWORD __stdcall wall_thread_fn(void* param) {
   (void)param;
@@ -836,6 +911,8 @@ static DWORD __stdcall wall_thread_fn(void* param) {
   zero_mem(&gsi, sizeof(gsi));
   gsi.GdiplusVersion = 1;
   int gdiOk = (GdiplusStartup(&gdiToken, &gsi, (void*)0) == 0);
+  load_saved(SAVED_ORIGINAL, g_origWall);
+  load_saved(SAVED_FOLDER_PICTURE, g_folderWall);
 
   while (!g_stop) {
     WaitForSingleObject(g_evWork, 1000);
@@ -858,7 +935,6 @@ static DWORD __stdcall wall_thread_fn(void* param) {
 
     if (job == JOB_APPLY && gdiOk && cover[0]) {
       init_temp_dir();
-      ensure_orig_wallpaper_saved();
       WCHAR srcCopy[PATH_CAP];
       wcs_copy(srcCopy, PATH_CAP, g_tempDir);
       wcs_append(srcCopy, PATH_CAP, L"YTMWallSrc.png");
@@ -878,6 +954,7 @@ static DWORD __stdcall wall_thread_fn(void* param) {
         int ren = render_wallpaper_gdi(srcCopy, outPath, mode);
         int spi = 0;
         if (ren) {
+          remember_user_wallpaper(mFolder);
           spi = apply_wallpaper_sync(outPath);
           if (spi) { g_wallState = WALL_MUSIC; appliedOk = 1; }
         }
@@ -893,7 +970,7 @@ static DWORD __stdcall wall_thread_fn(void* param) {
       moviePath[0] = 0;
       int spi = 0;
       if (mFolder[0] && pick_random_movie_wallpaper(mFolder, moviePath, PATH_CAP)) {
-        spi = apply_wallpaper_sync(moviePath);
+        spi = apply_folder_picture(moviePath, mFolder);
         if (spi) {
           EnterCriticalSection(&g_cs);
           wcs_copy(g_lastMoviePath, PATH_CAP, moviePath);
@@ -903,10 +980,7 @@ static DWORD __stdcall wall_thread_fn(void* param) {
         }
         write_diag(L"MOVIE", 0, mode, g_wallState, L"", moviePath, spi);
       } else {
-        ensure_orig_wallpaper_saved();
-        if (g_origWall[0] && file_exists(g_origWall)) {
-          spi = apply_wallpaper_sync(g_origWall);
-        }
+        spi = restore_user_wallpaper(mFolder);
         g_wallState = WALL_MOVIE;
         g_lastMovieChangeAt = GetTickCount64();
         write_diag(L"RESTORE", 0, mode, g_wallState, L"", g_origWall, spi);
@@ -948,11 +1022,10 @@ static void stop_worker_and_restore(void) {
     } else if (g_movieFolder[0]) {
       pick_random_movie_wallpaper(g_movieFolder, fallback, PATH_CAP);
     }
-    if (!fallback[0] && g_origWall[0] && file_exists(g_origWall)) {
-      wcs_copy(fallback, PATH_CAP, g_origWall);
-    }
     if (fallback[0]) {
-      apply_wallpaper_sync(fallback);
+      apply_folder_picture(fallback, g_movieFolder);
+    } else {
+      restore_user_wallpaper(g_movieFolder);
     }
     g_wallState = WALL_MOVIE;
   }
@@ -1018,7 +1091,6 @@ __declspec(dllexport) void Initialize(void** data, void* rm) {
   *data = m;
   g_refCount++;
   init_temp_dir();
-  ensure_orig_wallpaper_saved();
   start_worker();
 }
 

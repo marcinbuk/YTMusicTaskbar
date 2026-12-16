@@ -8,9 +8,9 @@ Keep Kodi’s video in a small, borderless window above your other apps. The add
 
 **On its own:**
 
-1. Download the latest `script.obrazwobrazie-*.zip` from [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest).
+1. Download the latest `script.ytmusictaskbar.pip-*.zip` from [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest).
 2. In Kodi, choose **Add-ons → Install from zip file** and select the downloaded ZIP. If prompted, allow installation from unknown sources.
-3. Restart Kodi.
+3. Restart Kodi. Existing `script.obrazwobrazie` installations are migrated automatically; your settings are copied and the old add-on is disabled when the new one starts.
 
 ## Use
 

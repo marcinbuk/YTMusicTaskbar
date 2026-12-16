@@ -2509,7 +2509,9 @@ function restartSelf() {
 const KODI_HOST = "127.0.0.1";
 const KODI_PORT = parseInt(process.env.KODI_PORT || "9090", 10);
 const KODI_PLAYER_ID = 777002;
-const KODI_PIP_ADDON = "script.obrazwobrazie";
+const KODI_PIP_ADDON = "script.ytmusictaskbar.pip";
+const KODI_PIP_LEGACY_ADDON = "script.obrazwobrazie";
+const KODI_PIP_ADDON_IDS = [KODI_PIP_ADDON, KODI_PIP_LEGACY_ADDON];
 const KODI_THUMBS = path.join(process.env.APPDATA || "", "Kodi", "userdata", "Thumbnails");
 const KODI_ITEM_PROPS = ["title", "artist", "displayartist", "album", "showtitle", "season", "episode", "year", "thumbnail", "fanart", "art", "file", "channel", "duration", "uniqueid", "imdbnumber", "tvshowid"];
 const KODI_POLL_PROPS = ["time", "totaltime", "speed", "shuffled", "repeat", "canseek", "live"];
@@ -2760,6 +2762,22 @@ function kodiCall(method, params, timeoutMs = 4000) {
     if (params !== undefined) msg.params = params;
     kodi.sock.write(JSON.stringify(msg));
   });
+}
+
+async function kodiExecutePip(params = [], timeoutMs = 4000, wait) {
+  let lastError = null;
+  for (const addonid of KODI_PIP_ADDON_IDS) {
+    const request = { addonid };
+    if (params.length) request.params = params;
+    if (wait !== undefined) request.wait = wait;
+    try {
+      await kodiCall("Addons.ExecuteAddon", request, timeoutMs);
+      return addonid;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError || new Error("Kodi PiP add-on is unavailable");
 }
 
 // --- Kodi events ---
@@ -3552,7 +3570,7 @@ async function pauseKodiForMusic(reason) {
 
 async function kodiTogglePip() {
   if (!kodi.alive) return "Kodi is not running";
-  await kodiCall("Addons.ExecuteAddon", { addonid: KODI_PIP_ADDON }, 4000);
+  await kodiExecutePip();
   logLine("Kodi: picture-in-picture toggled from the widget");
   return "OK";
 }
@@ -4789,19 +4807,15 @@ function kodiStartSwitchProgress(label) {
 async function kodiNotifyPipSwitching(label, sub) {
   kodiWritePipStatus(label || "Loading…", sub || "Finding sources in Elementum…");
   try {
-    await kodiCall(
-      "Addons.ExecuteAddon",
-      {
-        addonid: KODI_PIP_ADDON,
-        params: ["switching", String(label || "Loading…"), String(sub || "Finding sources in Elementum…")],
-        wait: true,
-      },
-      4000
+    const addonId = await kodiExecutePip(
+      ["switching", String(label || "Loading…"), String(sub || "Finding sources in Elementum…")],
+      4000,
+      true
     );
     // Kodi 21 JSON-RPC returns "OK" before default.py finishes setting Home properties (~200-400ms);
     // confirm the property is actually set before calling Player.Stop so onPlayBackStopped never races it!
     const t0 = Date.now();
-    const prop = `Window(Home).Property(${KODI_PIP_ADDON}.switching)`;
+    const prop = `Window(Home).Property(${addonId}.switching)`;
     while (Date.now() - t0 < 1200) {
       try {
         const r = await kodiCall("XBMC.GetInfoLabels", { labels: [prop] }, 1500);
@@ -4815,19 +4829,24 @@ async function kodiNotifyPipSwitching(label, sub) {
 
 async function kodiClearPipSwitching() {
   try {
-    await kodiCall("Addons.ExecuteAddon", { addonid: KODI_PIP_ADDON, params: ["clear_switching"], wait: false }, 2500);
+    await kodiExecutePip(["clear_switching"], 2500, false);
   } catch {}
 }
 
 async function kodiIsPipActive() {
-  try {
-    const r = await kodiCall("XBMC.GetInfoLabels", { labels: [`Window(Home).Property(${KODI_PIP_ADDON}.active)`] }, 2500);
-    const active = Boolean(r && Object.values(r)[0] === "1");
-    kodi.wasPip = active;
-    return active;
-  } catch {
-    return kodi.wasPip;
+  let checked = false;
+  for (const addonId of KODI_PIP_ADDON_IDS) {
+    try {
+      const r = await kodiCall("XBMC.GetInfoLabels", { labels: [`Window(Home).Property(${addonId}.active)`] }, 2500);
+      checked = true;
+      if (r && String(Object.values(r)[0] || "") === "1") {
+        kodi.wasPip = true;
+        return true;
+      }
+    } catch {}
   }
+  if (checked) kodi.wasPip = false;
+  return kodi.wasPip;
 }
 
 async function kodiRestorePipIfWanted() {
@@ -4840,7 +4859,7 @@ async function kodiRestorePipIfWanted() {
     if (!kodi.alive || kodi.playerid < 0 || kodi.type !== "video" || Date.now() > deadline) return;
     if (await kodiIsPipActive()) return;
     try {
-      await kodiCall("Addons.ExecuteAddon", { addonid: KODI_PIP_ADDON, params: ["enter"] }, 4000);
+      await kodiExecutePip(["enter"], 4000);
       await sleep(300);
       if (await kodiIsPipActive()) {
         kodi.wasPip = true;
@@ -4876,7 +4895,7 @@ function kodiActivateWindow() {
 async function kodiLeavePipIfActive() {
   if (await kodiIsPipActive()) {
     try {
-      await kodiCall("Addons.ExecuteAddon", { addonid: KODI_PIP_ADDON }, 4000);
+      await kodiExecutePip();
       await sleep(700);
       kodi.wasPip = false;
     } catch {}
@@ -5634,7 +5653,7 @@ async function kodiRelLaunchItem(item, opts = {}) {
       kodi.resumePipUntil = Date.now() + 180000;
     }
     if (wasInPip) {
-      // Tell script.obrazwobrazie BEFORE Player.Stop so PiP stays open at its current size with a loading overlay
+      // Notify the PiP add-on before Player.Stop so the window stays open with a loading overlay
       // instead of closing, flashing fullscreen, or minimizing while Elementum searches & buffers.
       await kodiNotifyPipSwitching(item.title, "Finding sources in Elementum…");
     }

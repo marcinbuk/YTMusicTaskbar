@@ -42,7 +42,7 @@ The extension runs only on the media sites listed in its manifest. See the [priv
 
 Kodi PiP is an optional installer component. It turns Kodi’s own video window into a small, always-on-top window, so the video keeps playing while you use other apps. You can install or repair Kodi and its add-on later from the YTMusicTaskbar shortcut in the Start menu. Elementum, Elementum Burst, and TMDb Helper are optional extras.
 
-The PiP add-on is also available as a standalone ZIP in [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest). For controls and manual installation steps, see the [Kodi add-on guide](kodi/script.obrazwobrazie/README.md).
+The PiP add-on is also available as a standalone ZIP in [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest). For controls and manual installation steps, see the [Kodi add-on guide](kodi/script.ytmusictaskbar.pip/README.md).
 
 ## Updates, settings, and support
 

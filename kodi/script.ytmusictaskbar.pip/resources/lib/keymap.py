@@ -8,7 +8,8 @@ import xbmcvfs
 
 from resources.lib.common import ADDON_ID, HOTKEYS, log
 
-KEYMAP_FILE = 'obrazwobrazie.xml'  # same file name as version 1.x, so it gets replaced
+KEYMAP_FILE = 'ytmusictaskbar_pip.xml'
+LEGACY_KEYMAP_FILES = ('obrazwobrazie.xml',)
 
 
 def keymap_path():
@@ -35,19 +36,29 @@ def keymap_content(choice):
 def write_keymap(choice):
     """Writes (or removes) the keymap. Returns True if the file changed."""
     path = keymap_path()
+    folder = os.path.dirname(path)
+    changed = False
+    for name in LEGACY_KEYMAP_FILES:
+        legacy_path = os.path.join(folder, name)
+        try:
+            if os.path.exists(legacy_path):
+                os.remove(legacy_path)
+                changed = True
+                log('Removed legacy keymap: %s' % legacy_path)
+        except OSError as error:
+            log('Could not remove legacy keymap %s: %s' % (legacy_path, error))
     content = keymap_content(choice)
     if content is None:
         if os.path.exists(path):
             os.remove(path)
-            return True
-        return False
+            changed = True
+        return changed
     try:
         with io.open(path, 'r', encoding='utf-8') as handle:
             if handle.read() == content:
-                return False
+                return changed
     except (IOError, OSError):
         pass
-    folder = os.path.dirname(path)
     if not os.path.isdir(folder):
         os.makedirs(folder)
     with io.open(path, 'w', encoding='utf-8') as handle:

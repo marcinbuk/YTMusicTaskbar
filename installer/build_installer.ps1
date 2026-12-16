@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) { throw "Extension packaging failed" }
 
 # 2. Build the standalone Kodi PiP add-on ZIP (Kodi -> Add-ons -> Install from zip file)
 Write-Output "[2/4] Building Kodi PiP add-on ZIP..."
-$addonId = "script.obrazwobrazie"
+$addonId = "script.ytmusictaskbar.pip"
 $addonDir = Join-Path $repoRoot "kodi\$addonId"
 [xml]$addonXml = [System.IO.File]::ReadAllText((Join-Path $addonDir "addon.xml"), [System.Text.Encoding]::UTF8)
 $addonVersion = $addonXml.addon.version

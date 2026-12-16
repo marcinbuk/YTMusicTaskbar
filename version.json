@@ -11,6 +11,6 @@
     "seekPlugin": "YTMSeek.dll",
     "keySkipPlugin": "YTMKeySkip.dll",
     "extension": "1.0.1",
-    "kodiPip": "4.0.4"
+    "kodiPip": "4.0.5"
   }
 }

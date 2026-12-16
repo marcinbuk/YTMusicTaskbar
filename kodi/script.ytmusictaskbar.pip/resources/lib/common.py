@@ -1,13 +1,59 @@
 # -*- coding: utf-8 -*-
 """Shared helpers: add-on info, logging, settings, window properties."""
 import os
+import shutil
 
 import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
 
-ADDON_ID = 'script.obrazwobrazie'
+ADDON_ID = 'script.ytmusictaskbar.pip'
+LEGACY_ADDON_ID = 'script.obrazwobrazie'
+
+
+def _migrate_legacy_profile():
+    """Copy old add-on data once, preserving any files already created here."""
+    old_dir = xbmcvfs.translatePath('special://profile/addon_data/' + LEGACY_ADDON_ID)
+    new_dir = xbmcvfs.translatePath('special://profile/addon_data/' + ADDON_ID)
+    if not os.path.isdir(old_dir):
+        return
+    copied = False
+    try:
+        for root, dirs, files in os.walk(old_dir):
+            relative = os.path.relpath(root, old_dir)
+            target_root = new_dir if relative == '.' else os.path.join(new_dir, relative)
+            if not os.path.isdir(target_root):
+                os.makedirs(target_root)
+            for name in files:
+                source = os.path.join(root, name)
+                target = os.path.join(target_root, name)
+                if not os.path.exists(target):
+                    shutil.copy2(source, target)
+                    copied = True
+        if copied:
+            xbmc.log('[%s] Migrated settings and profile data from %s' % (ADDON_ID, LEGACY_ADDON_ID), xbmc.LOGINFO)
+    except Exception as error:
+        xbmc.log('[%s] Could not fully migrate old profile: %s' % (ADDON_ID, error), xbmc.LOGWARNING)
+
+
+def _disable_legacy_addon():
+    """Prevent the old service and its global shortcut from running beside this add-on."""
+    try:
+        import json
+        request = json.dumps({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'Addons.SetAddonEnabled',
+            'params': {'addonid': LEGACY_ADDON_ID, 'enabled': False},
+        })
+        response = xbmc.executeJSONRPC(request)
+        if '"error"' not in response:
+            xbmc.log('[%s] Disabled legacy add-on %s' % (ADDON_ID, LEGACY_ADDON_ID), xbmc.LOGINFO)
+    except Exception as error:
+        xbmc.log('[%s] Could not disable legacy add-on: %s' % (ADDON_ID, error), xbmc.LOGWARNING)
+
+
+_migrate_legacy_profile()
+_disable_legacy_addon()
 _ADDON = xbmcaddon.Addon(ADDON_ID)
 ADDON_PATH = _ADDON.getAddonInfo('path')
 ADDON_NAME = _ADDON.getAddonInfo('name')

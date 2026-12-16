@@ -3,7 +3,7 @@
 .SYNOPSIS
     Turnkey installer for the YTMusicTaskbar Kodi stack:
       - Optionally installs Kodi via winget (XBMCFoundation.Kodi) if missing
-      - Installs custom Kodi Picture-in-Picture addon (script.obrazwobrazie)
+      - Installs custom Kodi Picture-in-Picture addon (script.ytmusictaskbar.pip)
       - Enables Kodi JSON-RPC TCP (127.0.0.1:9090) in guisettings.xml
       - Optionally downloads & installs official upstream Elementum (windows_x64),
         Elementum Burst, ElementumOrg repository, TMDb Helper, and our elementum.json player
@@ -141,7 +141,7 @@ function Install-GitHubKodiAddon {
 }
 
 function Enable-KodiAddonsInDb {
-    param([string]$DbPath, [string[]]$AddonIds, [string]$NodePath)
+    param([string]$DbPath, [string[]]$AddonIds, [string]$NodePath, [string]$LegacyAddonId = "")
     if ($DryRun -or -not (Test-Path $DbPath) -or -not $NodePath -or -not (Test-Path $NodePath)) { return }
     # Only run when Kodi is not locking the DB
     if (Get-Process -Name "kodi" -ErrorAction SilentlyContinue) {
@@ -153,16 +153,49 @@ function Enable-KodiAddonsInDb {
 import { DatabaseSync } from 'node:sqlite';
 const db = new DatabaseSync(process.argv[1]);
 const ids = JSON.parse(process.argv[2]);
+const legacyId = process.argv[3] || "";
+if (legacyId && ids.length) {
+  const newId = ids[0];
+  try {
+    const alreadyInstalled = db.prepare('SELECT addonID FROM installed WHERE addonID = ?').get(newId);
+    if (alreadyInstalled) {
+      db.prepare('DELETE FROM installed WHERE addonID = ?').run(legacyId);
+    } else {
+      db.prepare('UPDATE installed SET addonID = ?, enabled = 1 WHERE addonID = ?').run(newId, legacyId);
+    }
+  } catch {}
+}
 const upd = db.prepare('UPDATE installed SET enabled = 1 WHERE addonID = ?');
 for (const id of ids) { try { upd.run(id); } catch {} }
 db.close();
 "@
     try {
-        & $NodePath --input-type=module -e $js $DbPath $idsJson 2>$null | Out-Null
+        & $NodePath --input-type=module -e $js $DbPath $idsJson $LegacyAddonId 2>$null | Out-Null
         Write-KLog "Enabled installed addons in Addons33.db: $($AddonIds -join ', ')"
     } catch {
         Write-KLog "Addons33.db update skipped: $($_.Exception.Message)" "WARN"
     }
+}
+
+function Copy-LegacyKodiAddonProfile {
+    param([string]$SourceDir, [string]$DestinationDir)
+    if (-not (Test-Path -LiteralPath $SourceDir)) { return }
+    if ($DryRun) {
+        Write-KLog "[DryRun] Would migrate Kodi add-on data from $SourceDir to $DestinationDir"
+        return
+    }
+    New-Item -ItemType Directory -Force -Path $DestinationDir | Out-Null
+    $base = $SourceDir.TrimEnd('\')
+    foreach ($item in (Get-ChildItem -LiteralPath $SourceDir -Recurse -File -ErrorAction SilentlyContinue)) {
+        $relative = $item.FullName.Substring($base.Length).TrimStart('\')
+        $target = Join-Path $DestinationDir $relative
+        if (-not (Test-Path -LiteralPath $target)) {
+            $targetParent = Split-Path -Parent $target
+            New-Item -ItemType Directory -Force -Path $targetParent | Out-Null
+            Copy-Item -LiteralPath $item.FullName -Destination $target -ErrorAction SilentlyContinue
+        }
+    }
+    Write-KLog "Migrated Kodi add-on profile to $DestinationDir (existing files were kept)."
 }
 
 # 1. Optionally install Kodi desktop app via winget if not present
@@ -195,22 +228,37 @@ if (-not $DryRun) {
 
 $installedAddonIds = New-Object System.Collections.Generic.List[string]
 
-# 2. Install bundled Kodi Picture-in-Picture addon (script.obrazwobrazie)
+# 2. Install bundled Kodi Picture-in-Picture add-on
 if ($InstallPiP) {
     if (-not $KodiPayloadDir) {
         $KodiPayloadDir = Join-Path (Split-Path -Parent $PSScriptRoot) "kodi"
     }
-    $srcAddon = Join-Path $KodiPayloadDir "script.obrazwobrazie"
-    $dstAddon = Join-Path $addonsDir "script.obrazwobrazie"
+    $addonId = "script.ytmusictaskbar.pip"
+    $legacyAddonId = "script.obrazwobrazie"
+    $srcAddon = Join-Path $KodiPayloadDir $addonId
+    $dstAddon = Join-Path $addonsDir $addonId
+    $legacyAddonDir = Join-Path $addonsDir $legacyAddonId
+    $legacyProfileDir = Join-Path (Join-Path $userDataDir "addon_data") $legacyAddonId
+    $newProfileDir = Join-Path (Join-Path $userDataDir "addon_data") $addonId
+    $kodiRunning = [bool](Get-Process -Name "kodi" -ErrorAction SilentlyContinue)
     if (Test-Path $srcAddon) {
-        Write-KLog "Installing Kodi PiP addon script.obrazwobrazie -> $dstAddon"
+        Write-KLog "Installing Kodi PiP add-on $addonId -> $dstAddon"
+        if ($kodiRunning) {
+            Write-KLog "Kodi is running; profile migration and old add-on cleanup will finish when the new add-on starts or setup is rerun with Kodi closed." "WARN"
+        } else {
+            Copy-LegacyKodiAddonProfile -SourceDir $legacyProfileDir -DestinationDir $newProfileDir
+        }
         if (-not $DryRun) {
             New-Item -ItemType Directory -Force -Path $dstAddon | Out-Null
             Copy-Item -Path (Join-Path $srcAddon "*") -Destination $dstAddon -Recurse -Force
+            if (-not $kodiRunning -and (Test-Path -LiteralPath $legacyAddonDir)) {
+                Remove-Item -LiteralPath $legacyAddonDir -Recurse -Force -ErrorAction SilentlyContinue
+                Write-KLog "Removed old Kodi add-on files: $legacyAddonDir"
+            }
         }
-        $installedAddonIds.Add("script.obrazwobrazie")
+        $installedAddonIds.Add($addonId)
     } else {
-        Write-KLog "script.obrazwobrazie payload not found at $srcAddon" "WARN"
+        Write-KLog "$addonId payload not found at $srcAddon" "WARN"
     }
 
     # Enable Kodi JSON-RPC TCP (127.0.0.1:9090) & Unknown Sources so PiP + taskbar controls work immediately.
@@ -257,7 +305,8 @@ if ($InstallElementum) {
 # 4. Enable installed addons in Kodi Addons33.db (if DB already exists)
 if ($installedAddonIds.Count -gt 0) {
     $dbPath = Join-Path $userDataDir "Database\Addons33.db"
-    Enable-KodiAddonsInDb -DbPath $dbPath -AddonIds $installedAddonIds.ToArray() -NodePath $NodeExe
+    $legacyAddonIdToMigrate = if ($installedAddonIds.Contains("script.ytmusictaskbar.pip")) { "script.obrazwobrazie" } else { "" }
+    Enable-KodiAddonsInDb -DbPath $dbPath -AddonIds $installedAddonIds.ToArray() -NodePath $NodeExe -LegacyAddonId $legacyAddonIdToMigrate
 }
 
 Write-KLog "Kodi stack setup finished."

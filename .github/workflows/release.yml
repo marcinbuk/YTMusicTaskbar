@@ -94,5 +94,5 @@ jobs:
           files: |
             dist/YTMusicTaskbar-Setup-v*.exe
             dist/YTMusicTaskbar-Bridge-v*.zip
-            dist/script.obrazwobrazie-*.zip
+            dist/script.ytmusictaskbar.pip-*.zip
             dist/SHA256SUMS.txt

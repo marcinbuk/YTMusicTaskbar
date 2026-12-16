@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8" standalone="yes"?>
 <settings version="1">
-	<section id="script.obrazwobrazie">
+	<section id="script.ytmusictaskbar.pip">
 		<category id="window" label="30100" help="">
 			<group id="1" label="">
 				<setting id="pip_corner" type="integer" label="30101" help="">

@@ -102,7 +102,11 @@ Type: files; Name: "{app}\wallpapers\set_slideshow.ps1"
 Type: files; Name: "{app}\wallpapers\sources.mjs"
 Type: dirifempty; Name: "{app}\wallpapers"
 Type: files; Name: "{userprograms}\{#MyAppName}\Studio Tapet (Tapety z Watchlisty).lnk"
-; Start Menu shortcuts had Polish names up to v2.3.0; without this an upgrade would leave both sets.
+; Start Menu shortcuts had Polish names up to v2.3.0; remove them and old command names on upgrade.
+Type: files; Name: "{userappdata}\Rainmeter\AktywujPlaylisty.cmd"
+Type: files; Name: "{userappdata}\Rainmeter\OdswiezMostek.cmd"
+Type: files; Name: "{userappdata}\Rainmeter\WlaczKlawiszeDlaGierAdmin.cmd"
+Type: files; Name: "{userappdata}\Rainmeter\WylaczKlawiszeDlaGierAdmin.cmd"
 Type: files; Name: "{userprograms}\{#MyAppName}\Odśwież mostek i widżet.lnk"
 Type: files; Name: "{userprograms}\{#MyAppName}\Sprawdź aktualizacje.lnk"
 Type: files; Name: "{userprograms}\{#MyAppName}\Zgłoś błąd (Wyślij logi).lnk"
@@ -147,7 +151,7 @@ Source: "..\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\{#MyAppName}\{cm:StartRefresh}"; Filename: "{userappdata}\Rainmeter\OdswiezMostek.cmd"; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartRefresh}"; Filename: "{userappdata}\Rainmeter\RestartBridgeAndWidget.cmd"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\{cm:StartUpdates}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\{cm:StartReport}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\{cm:StartKodi}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"

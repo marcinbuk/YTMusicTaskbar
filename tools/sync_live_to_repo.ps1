@@ -29,12 +29,12 @@ $skinFiles = @(
 )
 
 $bridgeFiles = @(
-    "AktywujPlaylisty.cmd",
-    "OdswiezMostek.cmd",
+    "ReapplyPearPatches.cmd",
+    "RestartBridgeAndWidget.cmd",
     "patch_pear_asar.mjs",
     "pear_asar_patches.json",
-    "WlaczKlawiszeDlaGierAdmin.cmd",
-    "WylaczKlawiszeDlaGierAdmin.cmd",
+    "EnableAdminGameHotkeys.cmd",
+    "DisableAdminGameHotkeys.cmd",
     "YTMHotkeys.exe",
     "ytm_daemon.vbs",
     "ytm_extras.mjs",

@@ -316,7 +316,7 @@ if ($InstallKodi -or $InstallElementum) {
 
 # 6. Optional Admin Hotkeys scheduled task
 if ($InstallAdminHotkeys) {
-    $hkScript = Join-Path $RainmeterAppData "WlaczKlawiszeDlaGierAdmin.cmd"
+    $hkScript = Join-Path $RainmeterAppData "EnableAdminGameHotkeys.cmd"
     if (Test-Path $hkScript) {
         Write-Log "Registering YTMHotkeys Admin scheduled task via $hkScript"
         if (-not $DryRun) {

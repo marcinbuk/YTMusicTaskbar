@@ -17,7 +17,7 @@
 			<top>0</top>
 			<width>1920</width>
 			<height>1080</height>
-			<texture colordiffuse="FF000000">owo_white.png</texture>
+			<texture colordiffuse="FF000000">pip_white.png</texture>
 		</control>
 		<control type="videowindow">
 			<left>0</left>
@@ -43,7 +43,7 @@
 				<width>200</width>
 				<height>200</height>
 				<aspectratio>keep</aspectratio>
-				<texture colordiffuse="8C000000">owo_circle.png</texture>
+				<texture colordiffuse="8C000000">pip_circle.png</texture>
 			</control>
 			<control type="image">
 				<left>860</left>
@@ -51,7 +51,7 @@
 				<width>200</width>
 				<height>200</height>
 				<aspectratio>keep</aspectratio>
-				<texture>owo_play.png</texture>
+				<texture>pip_play.png</texture>
 			</control>
 		</control>
 		<control type="group">
@@ -65,7 +65,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="A6000000">owo_circle.png</texture>
+					<texture colordiffuse="A6000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>860</left>
@@ -73,7 +73,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_dots.png</texture>
+					<texture>pip_dots.png</texture>
 				</control>
 			</control>
 			<control type="label">
@@ -107,7 +107,7 @@
 				<top>0</top>
 				<width>1920</width>
 				<height>1080</height>
-				<texture colordiffuse="59000000">owo_white.png</texture>
+				<texture colordiffuse="59000000">pip_white.png</texture>
 			</control>
 			<control type="image">
 				<left>12</left>
@@ -115,7 +115,7 @@
 				<width>84</width>
 				<height>84</height>
 				<aspectratio align="left" aligny="top">keep</aspectratio>
-				<texture colordiffuse="B3FFFFFF">owo_grip_tl.png</texture>
+				<texture colordiffuse="B3FFFFFF">pip_grip_tl.png</texture>
 			</control>
 			<control type="image">
 				<left>1824</left>
@@ -123,7 +123,7 @@
 				<width>84</width>
 				<height>84</height>
 				<aspectratio align="right" aligny="top">keep</aspectratio>
-				<texture colordiffuse="B3FFFFFF">owo_grip_tr.png</texture>
+				<texture colordiffuse="B3FFFFFF">pip_grip_tr.png</texture>
 			</control>
 			<control type="image">
 				<left>12</left>
@@ -131,7 +131,7 @@
 				<width>84</width>
 				<height>84</height>
 				<aspectratio align="left" aligny="bottom">keep</aspectratio>
-				<texture colordiffuse="B3FFFFFF">owo_grip_bl.png</texture>
+				<texture colordiffuse="B3FFFFFF">pip_grip_bl.png</texture>
 			</control>
 			<control type="image">
 				<left>1824</left>
@@ -139,7 +139,7 @@
 				<width>84</width>
 				<height>84</height>
 				<aspectratio align="right" aligny="bottom">keep</aspectratio>
-				<texture colordiffuse="B3FFFFFF">owo_grip_br.png</texture>
+				<texture colordiffuse="B3FFFFFF">pip_grip_br.png</texture>
 			</control>
 			<control type="group" id="101">
 				<left>120</left>
@@ -152,7 +152,7 @@
 					<width>150</width>
 					<height>150</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="66000000">owo_circle.png</texture>
+					<texture colordiffuse="66000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -161,7 +161,7 @@
 					<height>150</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),101)</visible>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+					<texture colordiffuse="40FFFFFF">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -169,7 +169,7 @@
 					<width>150</width>
 					<height>150</height>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_restore.png</texture>
+					<texture>pip_restore.png</texture>
 				</control>
 			</control>
 			<control type="group" id="102">
@@ -183,7 +183,7 @@
 					<width>150</width>
 					<height>150</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="66000000">owo_circle.png</texture>
+					<texture colordiffuse="66000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -192,7 +192,7 @@
 					<height>150</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),102)</visible>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+					<texture colordiffuse="40FFFFFF">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -200,7 +200,7 @@
 					<width>150</width>
 					<height>150</height>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_close.png</texture>
+					<texture>pip_close.png</texture>
 				</control>
 			</control>
 			<control type="group" id="113">
@@ -214,7 +214,7 @@
 					<width>150</width>
 					<height>150</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="66000000">owo_circle.png</texture>
+					<texture colordiffuse="66000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -223,7 +223,7 @@
 					<height>150</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),113)</visible>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+					<texture colordiffuse="40FFFFFF">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -232,7 +232,7 @@
 					<height>150</height>
 					<visible>!Player.Muted</visible>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_volume.png</texture>
+					<texture>pip_volume.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -241,7 +241,7 @@
 					<height>150</height>
 					<visible>Player.Muted</visible>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_muted.png</texture>
+					<texture>pip_muted.png</texture>
 				</control>
 			</control>
 			<control type="group" id="111">
@@ -255,7 +255,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="66000000">owo_circle.png</texture>
+					<texture colordiffuse="66000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -264,7 +264,7 @@
 					<height>200</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),111)</visible>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+					<texture colordiffuse="40FFFFFF">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -272,7 +272,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_back10.png</texture>
+					<texture>pip_back10.png</texture>
 				</control>
 			</control>
 			<control type="group" id="110">
@@ -286,7 +286,7 @@
 					<width>300</width>
 					<height>300</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="66000000">owo_circle.png</texture>
+					<texture colordiffuse="66000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -295,7 +295,7 @@
 					<height>300</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),110)</visible>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+					<texture colordiffuse="40FFFFFF">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -304,7 +304,7 @@
 					<height>300</height>
 					<visible>!Player.Paused</visible>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_pause.png</texture>
+					<texture>pip_pause.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -313,7 +313,7 @@
 					<height>300</height>
 					<visible>Player.Paused</visible>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_play.png</texture>
+					<texture>pip_play.png</texture>
 				</control>
 			</control>
 			<control type="group" id="112">
@@ -327,7 +327,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="66000000">owo_circle.png</texture>
+					<texture colordiffuse="66000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -336,7 +336,7 @@
 					<height>200</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),112)</visible>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+					<texture colordiffuse="40FFFFFF">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -344,7 +344,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_fwd10.png</texture>
+					<texture>pip_fwd10.png</texture>
 				</control>
 			</control>
 			<control type="group" id="114">
@@ -359,7 +359,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="66000000">owo_circle.png</texture>
+					<texture colordiffuse="66000000">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -368,7 +368,7 @@
 					<height>200</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),114)</visible>
 					<aspectratio>keep</aspectratio>
-					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+					<texture colordiffuse="40FFFFFF">pip_circle.png</texture>
 				</control>
 				<control type="image">
 					<left>0</left>
@@ -376,7 +376,7 @@
 					<width>200</width>
 					<height>200</height>
 					<aspectratio>keep</aspectratio>
-					<texture>owo_next.png</texture>
+					<texture>pip_next.png</texture>
 				</control>
 			</control>
 			<control type="group" id="120">
@@ -390,8 +390,8 @@
 					<width>1680</width>
 					<height>12</height>
 					<info>Player.Progress</info>
-					<texturebg colordiffuse="4DFFFFFF">owo_white.png</texturebg>
-					<midtexture colordiffuse="FFFFFFFF">owo_white.png</midtexture>
+					<texturebg colordiffuse="4DFFFFFF">pip_white.png</texturebg>
+					<midtexture colordiffuse="FFFFFFFF">pip_white.png</midtexture>
 				</control>
 				<control type="slider">
 					<left>0</left>
@@ -399,9 +399,9 @@
 					<width>1680</width>
 					<height>70</height>
 					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),120)</visible>
-					<texturesliderbar colordiffuse="00FFFFFF">owo_nib.png</texturesliderbar>
-					<textureslidernib>owo_nib.png</textureslidernib>
-					<textureslidernibfocus>owo_nib.png</textureslidernibfocus>
+					<texturesliderbar colordiffuse="00FFFFFF">pip_nib.png</texturesliderbar>
+					<textureslidernib>pip_nib.png</textureslidernib>
+					<textureslidernibfocus>pip_nib.png</textureslidernibfocus>
 					<action>seek</action>
 				</control>
 			</control>
@@ -416,7 +416,7 @@
 				<width>200</width>
 				<height>200</height>
 				<aspectratio>keep</aspectratio>
-				<texture colordiffuse="A6000000">owo_circle.png</texture>
+				<texture colordiffuse="A6000000">pip_circle.png</texture>
 			</control>
 			<control type="image">
 				<left>860</left>
@@ -424,7 +424,7 @@
 				<width>200</width>
 				<height>200</height>
 				<aspectratio>keep</aspectratio>
-				<texture>owo_dots.png</texture>
+				<texture>pip_dots.png</texture>
 			</control>
 		</control>
 		<control type="group">
@@ -435,7 +435,7 @@
 				<top>70</top>
 				<width>600</width>
 				<height>110</height>
-				<texture colordiffuse="99000000">owo_white.png</texture>
+				<texture colordiffuse="99000000">pip_white.png</texture>
 			</control>
 			<control type="image">
 				<left>680</left>
@@ -444,7 +444,7 @@
 				<height>90</height>
 				<visible>!Player.Muted</visible>
 				<aspectratio>keep</aspectratio>
-				<texture>owo_volume.png</texture>
+				<texture>pip_volume.png</texture>
 			</control>
 			<control type="image">
 				<left>680</left>
@@ -453,7 +453,7 @@
 				<height>90</height>
 				<visible>Player.Muted</visible>
 				<aspectratio>keep</aspectratio>
-				<texture>owo_muted.png</texture>
+				<texture>pip_muted.png</texture>
 			</control>
 			<control type="progress">
 				<left>790</left>
@@ -461,8 +461,8 @@
 				<width>440</width>
 				<height>12</height>
 				<info>Player.Volume</info>
-				<texturebg colordiffuse="4DFFFFFF">owo_white.png</texturebg>
-				<midtexture colordiffuse="FFFFFFFF">owo_white.png</midtexture>
+				<texturebg colordiffuse="4DFFFFFF">pip_white.png</texturebg>
+				<midtexture colordiffuse="FFFFFFFF">pip_white.png</midtexture>
 			</control>
 		</control>
 	</controls>

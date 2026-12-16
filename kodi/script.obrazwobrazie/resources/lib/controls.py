@@ -12,7 +12,7 @@ import xbmcgui
 
 from resources.lib.common import ADDON_PATH, HOME, PROP_HAS_NEXT
 
-XML_FILE = 'script-obrazwobrazie-pip.xml'
+XML_FILE = 'picture-in-picture.xml'
 
 BTN_RESTORE, BTN_CLOSE = 101, 102
 BTN_PLAY, BTN_BACK10, BTN_FWD10, BTN_MUTE, BTN_NEXT = 110, 111, 112, 113, 114

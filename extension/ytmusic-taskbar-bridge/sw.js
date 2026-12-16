@@ -312,6 +312,7 @@
         this.version = (data.split(" ")[1] || "0.0.0").split(";")[0];
         this.communicationRevision = parts[1]?.trim().split(" ")[1] || "3";
         await this.sendSettings();
+        this.sendUpdate(players.get(activePortId ?? "") ?? EMPTY_PLAYER, players, null, {});
       } else {
         this.communicationRevision = "legacy";
         this.version = "0.5.0";

@@ -1,55 +1,35 @@
 # YTMusicTaskbar
 
-Kompaktowy widżet paska zadań Windows 10/11 (Rainmeter) dla **YouTube Music (Pear Desktop)** oraz odtwarzaczy w przeglądarce (**YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix** i inne) — z pełną kolejką, playlistami, polubionymi, wyszukiwarką, tapetą z okładki, trybem Obraz w obrazie (PiP) i opcjonalną integracją z **Kodi / Elementum**.
+Kompaktowy widżet paska zadań Windows 10/11 dla **YouTube Music** oraz odtwarzaczy w przeglądarce (**YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix** i inne) — z pełną kolejką, playlistami, polubionymi, wyszukiwarką, tapetą z okładki, trybem Obraz w obrazie (PiP) oraz opcjonalną integracją z **Kodi / Elementum**.
 
-## Szybka instalacja (1 plik)
+## Instalacja
 
-1. Pobierz najnowszy plik **`YTMusicTaskbar-Setup-v*.exe`** z zakładki [**Releases**](https://github.com/marcinbuk/YTMusicTaskbar/releases).
-2. Uruchom instalator i kliknij **Zainstaluj**.
+1. Pobierz najnowszy instalator **`YTMusicTaskbar-Setup.exe`** z zakładki [**Releases**](https://github.com/marcinbuk/YTMusicTaskbar/releases).
+2. Uruchom pobrany plik i kliknij **Zainstaluj**.
 
-Instalator automatycznie:
-- sprawdza i (za zgodą) doinstalowuje brakujące wymagania przez `winget` (**Rainmeter**, **Node.js LTS**, **YouTube Music / Pear Desktop**),
-- instaluje skórkę Rainmeter (zachowując Twój `Settings.inc` przy aktualizacjach), mostek Node.js i wszystkie wymagane wtyczki 64-bitowe (w tym `WebNowPlaying.dll`),
-- **automatycznie patchuje Pear Desktop (`app.asar`)** czystym skryptem `bridge/patch_pear_asar.mjs` (z kopią zapasową `app.asar.orig`), włącza lokalne API (`127.0.0.1:26538`) i uruchamia aplikację dyskretnie w tle,
-- konfiguruje autostart mostka, uruchamia Rainmeter i od razu aktywuje widżet na pasku zadań,
-- wykrywa obecność Kodi i opcjonalnie instaluje dodatek PiP (`script.obrazwobrazie`) oraz player Elementum dla TMDb Helper,
-- dodaje wpis w **Zainstalowane aplikacje** z pełnym deinstalatorem (przywracającym oryginalny `app.asar.orig`).
+Instalator zrobi wszystko automatycznie:
+- doinstaluje brakujące programy (Rainmeter, Node.js, YouTube Music),
+- zainstaluje widżet, wtyczki i autostart oraz skonfiguruje YouTube Music do pracy w tle,
+- jeśli masz zainstalowane **Kodi**, pozwoli jednym kliknięciem dodać obsługę Obraz w obrazie (PiP) i Elementum,
+- od razu uruchomi widżet na pasku zadań.
 
-> **Pierwsze uruchomienie YouTube Music:** jeśli instalujesz Pear Desktop po raz pierwszy i nie jesteś zalogowany, instalator jednorazowo otworzy okno YouTube Music, abyś mógł zalogować się na swoje konto Google. Po zamknięciu okna przyciskiem **X** aplikacja schowa się w tle.
+> **Pierwsze uruchomienie YouTube Music:** jeśli nie byłeś wcześniej zalogowany w aplikacji YouTube Music, po instalacji otworzy się okno logowania. Zaloguj się na swoje konto Google i zamknij okno przyciskiem **X** — od tego momentu aplikacja będzie działać w tle.
 
-## Rozszerzenie przeglądarki (**YTMusicTaskbar Bridge**)
+## Rozszerzenie przeglądarki (YouTube, Spotify, Twitch, Kick, PiP)
 
-Rozszerzenie w katalogu `extension/ytmusic-taskbar-bridge/` odpowiada za sterowanie odtwarzaczami w przeglądarce (YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix itd.), kolejki/playlisty/streamy na żywo, automatyczne pauzowanie muzyki oraz przycisk PiP na pasku zadań.
+Rozszerzenie **YTMusicTaskbar Bridge** jest opcjonalne — potrzebujesz go, jeśli chcesz sterować z paska zadań także kartami w przeglądarce (YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix) i używać przycisku PiP.
 
-- **Wersja do Chrome Web Store / Microsoft Edge Add-ons:** gotowa paczka `YTMusicTaskbar-Bridge-v*.zip` jest dołączana do każdego wydania w [**Releases**](https://github.com/marcinbuk/YTMusicTaskbar/releases) (instrukcja publikacji w sklepie: [`extension/STORE_PUBLISHING.md`](extension/STORE_PUBLISHING.md)).
-- **Szybkie wczytanie lokalne (przed publikacją w sklepie):** na końcu instalacji otwiera się strona pomocnicza z przyciskiem kopiowania ścieżki do folderu `%LOCALAPPDATA%\YTMusicTaskbar\extension` — wystarczy włączyć **Tryb dewelopera** w `chrome://extensions` lub `edge://extensions` i wybrać **Załaduj rozpakowane**.
+Dopóki rozszerzenie nie zostanie opublikowane w Chrome Web Store / Microsoft Edge Add-ons, możesz zainstalować je w **trybie deweloperskim** (zajmuje ok. 15 sekund):
 
-## Zawartość repozytorium
+1. Na końcu instalacji otworzy się okno pomocnicze z przyciskiem **Kopiuj ścieżkę** (folder `%LOCALAPPDATA%\YTMusicTaskbar\extension`).
+2. Otwórz w przeglądarce `chrome://extensions` (Chrome / Brave / Opera) lub `edge://extensions` (Edge) i włącz **Tryb dewelopera**.
+3. Kliknij **Załaduj rozpakowane** i wklej skopiowaną ścieżkę.
 
-- `installer/` — jednoplikowy instalator Windows (Inno Setup 6), skrypty konfiguracji i deinstalacji.
-- `skin/` — skórka Rainmeter i podskórki (kolejka, Kodi, streamy, podpowiedzi, głośność).
-- `bridge/` — mostek Node.js (`ytm_pear_bridge.mjs`, `ytm_extras.mjs`), automatyczny patcher Pear Desktop (`patch_pear_asar.mjs` + `pear_asar_patches.json`), skrypty PowerShell i launchery.
-- `plugins/` — skompilowane 64-bitowe wtyczki Rainmeter (`YTMQueue21.dll`, `TaskbarTop6.dll`, `YTMWall7.dll`, `YTMKeySkip.dll`, `YTMSeek.dll`).
-- `extension/ytmusic-taskbar-bridge/` — samodzielne rozszerzenie MV3 gotowe do publikacji w Chrome Web Store i Edge Add-ons.
-- `kodi/` — dodatek Obraz w obrazie (`script.obrazwobrazie`) oraz player Elementum dla TMDb Helper.
-- `.github/workflows/release.yml` — automatyczne budowanie `YTMusicTaskbar-Setup-v*.exe` oraz `YTMusicTaskbar-Bridge-v*.zip` w GitHub Actions.
+## Ustawienia i odinstalowanie
 
-## Budowanie instalatora i rozszerzenia
+- **Ustawienia widżetu:** kliknij prawym przyciskiem myszy na widżet na pasku zadań i wybierz **Widget Settings** (po zapisaniu wybierz **Fit to Taskbar**).
+- **Odinstalowanie:** otwórz w Windows **Ustawienia → Aplikacje → Zainstalowane aplikacje**, znajdź **YTMusicTaskbar** i kliknij **Odinstaluj**.
 
-### Automatycznie na GitHubie (zalecane)
-Wypchnij tag wersji (np. `git tag v2.1.0 && git push origin v2.1.0`) albo uruchom workflow **Build & Release Installer** ręcznie w zakładce **Actions** — GitHub Actions sam zbuduje `.exe`, `.zip` i sumy `SHA256SUMS.txt`.
+## Prywatność
 
-### Lokalnie na Windows
-```powershell
-# Sama paczka rozszerzenia (.zip do Chrome Web Store / Edge Add-ons):
-powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1
-
-# Kompletny instalator .exe (wymaga Inno Setup 6: winget install JRSoftware.InnoSetup):
-powershell -ExecutionPolicy Bypass -File .\installer\build_installer.ps1 -Version 2.1.0
-```
-
-## Prywatność i licencja
-
-- Polityka prywatności rozszerzenia: [`PRIVACY.md`](PRIVACY.md) — zero telemetrii, zero zewnętrznych serwerów, cała komunikacja odbywa się wyłącznie lokalnie po `127.0.0.1`.
-- Plik `skin/@Resources/Settings.inc` w repozytorium nie zawiera klucza TMDb ani prywatnych ścieżek.
-- Rozszerzenie `YTMusicTaskbar Bridge` oraz wtyczka `WebNowPlaying.dll` korzystają z komponentów na licencji **MIT** ([`keifufu/WebNowPlaying`](https://github.com/keifufu/WebNowPlaying), [`keifufu/WebNowPlaying-Rainmeter`](https://github.com/keifufu/WebNowPlaying-Rainmeter)).
+Widżet i rozszerzenie nie zbierają ani nie wysyłają żadnych danych na zewnętrzne serwery — cała komunikacja odbywa się wyłącznie lokalnie na Twoim komputerze ([Polityka prywatności](PRIVACY.md)).

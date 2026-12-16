@@ -37,6 +37,8 @@ jobs:
             "bridge/ytm_pear_bridge.mjs",
             "bridge/ytm_extras.mjs",
             "bridge/patch_pear_asar.mjs",
+            "wallpapers/sources.mjs",
+            "wallpapers/server.mjs",
             "extension/ytmusic-taskbar-bridge/sw.js",
             "extension/ytmusic-taskbar-bridge/content.js",
             "extension/ytmusic-taskbar-bridge/injected.js",

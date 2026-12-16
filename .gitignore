@@ -12,6 +12,9 @@ bridge/Rainmeter.data
 bridge/Rainmeter.stats
 bridge/YouTube Music/config.json
 skin/@Resources/KodiData.inc
+wallpapers/cache/
+wallpapers/audit_state.json
+wallpapers/watchlist.csv
 
 # Build outputs & downloaded vendor binaries
 dist/

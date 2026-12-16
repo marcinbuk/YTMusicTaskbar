@@ -14,6 +14,10 @@ param(
     [switch]$InstallAdminHotkeys,
     [switch]$LaunchAll,
     [switch]$OpenPearForLogin,
+    [string]$WallpaperMode = "",
+    [string]$MovieWallFolder = "",
+    [string]$MovieWallMinutes = "",
+    [switch]$ClearMovieWallFolder,
     [string]$InstallRoot = "$env:LOCALAPPDATA\YTMusicTaskbar",
     [string]$RainmeterAppData = "$env:APPDATA\Rainmeter",
     [string]$RainmeterSkinsDir = "",
@@ -58,7 +62,8 @@ function Find-RainmeterExe {
 }
 
 function Find-NodeExe {
-    $cmd = Get-Command node.exe -ErrorAction SilentlyContinue
+    $cmd = $null
+    try { $cmd = Get-Command node.exe -ErrorAction SilentlyContinue } catch {}
     if ($cmd -and (Test-Path $cmd.Source)) { return $cmd.Source }
     $cands = @(
         "$env:ProgramFiles\nodejs\node.exe",
@@ -224,6 +229,32 @@ if ($InstallDeps) {
 
 # 2. Ensure WebNowPlaying.dll plugin is installed
 Ensure-WebNowPlayingPlugin | Out-Null
+
+# 2b. Apply wallpaper settings chosen in installer wizard into Settings.inc (preserving UTF-16 LE BOM & other settings)
+if ($WallpaperMode -or $MovieWallFolder -or $ClearMovieWallFolder -or $MovieWallMinutes) {
+    $skinDir = if ($RainmeterSkinsDir) { $RainmeterSkinsDir } else { Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Rainmeter\Skins\YTMusicTaskbar" }
+    $settingsInc = Join-Path $skinDir "@Resources\Settings.inc"
+    $wallTool = Join-Path $RainmeterAppData "ytm_wall_tool.ps1"
+    if ($MovieWallFolder -and -not $DryRun) {
+        New-Item -ItemType Directory -Force -Path $MovieWallFolder -ErrorAction SilentlyContinue | Out-Null
+    }
+    if ((Test-Path $settingsInc) -and (Test-Path $wallTool)) {
+        Write-Log "Applying wallpaper settings (Mode=$WallpaperMode, Folder='$MovieWallFolder', Clear=$ClearMovieWallFolder, Minutes=$MovieWallMinutes) to $settingsInc"
+        if (-not $DryRun) {
+            $wtParams = @{
+                Action       = "SetSettings"
+                SettingsPath = $settingsInc
+            }
+            if ($WallpaperMode) { $wtParams["WallpaperMode"] = $WallpaperMode }
+            if ($ClearMovieWallFolder) { $wtParams["ClearMovieWallFolder"] = $true }
+            elseif ($MovieWallFolder) { $wtParams["MovieWallFolder"] = $MovieWallFolder }
+            if ($MovieWallMinutes) { $wtParams["MovieWallMinutes"] = $MovieWallMinutes }
+            & $wallTool @wtParams
+        }
+    } else {
+        Write-Log "Skipping wallpaper Settings.inc sync (settings=$settingsInc, tool=$wallTool)" "WARN"
+    }
+}
 
 # 3. Patch Pear Desktop app.asar & configure api-server in config.json
 $needsFirstLogin = $false

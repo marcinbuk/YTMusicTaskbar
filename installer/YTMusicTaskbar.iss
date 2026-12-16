@@ -102,6 +102,14 @@ Type: files; Name: "{app}\wallpapers\set_slideshow.ps1"
 Type: files; Name: "{app}\wallpapers\sources.mjs"
 Type: dirifempty; Name: "{app}\wallpapers"
 Type: files; Name: "{userprograms}\{#MyAppName}\Studio Tapet (Tapety z Watchlisty).lnk"
+; Start Menu shortcuts had Polish names up to v2.3.0; without this an upgrade would leave both sets.
+Type: files; Name: "{userprograms}\{#MyAppName}\Odśwież mostek i widżet.lnk"
+Type: files; Name: "{userprograms}\{#MyAppName}\Sprawdź aktualizacje.lnk"
+Type: files; Name: "{userprograms}\{#MyAppName}\Zgłoś błąd (Wyślij logi).lnk"
+Type: files; Name: "{userprograms}\{#MyAppName}\Zainstaluj lub napraw Kodi + PiP + Elementum.lnk"
+Type: files; Name: "{userprograms}\{#MyAppName}\Ustawienia widżetu (Settings.inc).lnk"
+Type: files; Name: "{userprograms}\{#MyAppName}\Rozszerzenie przeglądarki.lnk"
+Type: files; Name: "{userprograms}\{#MyAppName}\Odinstaluj {#MyAppName}.lnk"
 
 [Files]
 ; Rainmeter skin (preserve the user's Settings.inc and Local.inc on upgrades!)

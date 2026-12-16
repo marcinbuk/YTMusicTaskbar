@@ -3551,7 +3551,7 @@ async function pauseKodiForMusic(reason) {
 }
 
 async function kodiTogglePip() {
-  if (!kodi.alive) return "Kodi nie jest uruchomione";
+  if (!kodi.alive) return "Kodi is not running";
   await kodiCall("Addons.ExecuteAddon", { addonid: KODI_PIP_ADDON }, 4000);
   logLine("Kodi: picture-in-picture toggled from the widget");
   return "OK";

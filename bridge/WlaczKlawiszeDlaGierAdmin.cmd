@@ -4,7 +4,7 @@ setlocal
 
 net session >nul 2>&1
 if errorlevel 1 (
-  echo Restarting as administrator (one-time UAC approval)...
+  echo Restarting as administrator ^(one-time UAC approval^)...
   powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
   exit /b 0
 )

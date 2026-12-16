@@ -244,7 +244,7 @@ if ($InstallPiP) {
     if (Test-Path $srcAddon) {
         Write-KLog "Installing Kodi PiP add-on $addonId -> $dstAddon"
         if ($kodiRunning) {
-            Write-KLog "Kodi is running; profile migration and old add-on cleanup will finish when the new add-on starts or setup is rerun with Kodi closed." "WARN"
+            Write-KLog "Kodi is running; the new add-on will migrate the profile and disable the old add-on when it starts. Rerun setup with Kodi closed to remove the old add-on files and migrate its database entry." "WARN"
         } else {
             Copy-LegacyKodiAddonProfile -SourceDir $legacyProfileDir -DestinationDir $newProfileDir
         }

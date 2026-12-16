@@ -1,78 +1,63 @@
 # YTMusicTaskbar
 
-Kompaktowy widżet paska zadań Windows 10/11 dla **YouTube Music** oraz odtwarzaczy w przeglądarce (**YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix** i inne) — z pełną kolejką, playlistami, polubionymi, kontekstową wyszukiwarką, tapetą z okładki piosenki albo miniatury filmu, trybem Obraz w obrazie (PiP), automatycznymi aktualizacjami oraz opcjonalną integracją z **Kodi / Elementum**.
+[![Latest release](https://img.shields.io/github/v/release/marcinbuk/YTMusicTaskbar?label=latest%20release)](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
+[![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest)
 
-## Instalacja (1 plik)
+**Your music, one click away.** YTMusicTaskbar brings playback controls, queues, and playlists to your Windows taskbar, so you can stay in the moment instead of switching windows. It works with YouTube Music and, with the optional browser extension, supported media players in your browser.
 
-1. Pobierz najnowszy instalator **`YTMusicTaskbar-Setup.exe`** z zakładki [**Releases**](https://github.com/marcinbuk/YTMusicTaskbar/releases).
-2. Uruchom pobrany plik, wybierz styl tapety (oraz opcjonalnie **Kodi + PiP + Elementum**) i kliknij **Zainstaluj**.
+No YTMusicTaskbar account, cloud sync, or telemetry. Playback and preferences stay on your PC; the widget and browser bridge communicate over localhost.
 
-Instalator zrobi wszystko automatycznie w jednej spójnej wersji komponentów:
-- doinstaluje brakujące programy (Rainmeter x64, Node.js, YouTube Music),
-- zainstaluje widżet, wszystkie własne wtyczki DLL (x64) oraz wymaganą wtyczkę **`WebNowPlaying.dll` (x64)** ([keifufu/WebNowPlaying-Rainmeter](https://github.com/keifufu/WebNowPlaying-Rainmeter), MIT — dopasowaną do 64-bitowego Rainmetera),
-- skonfiguruje YouTube Music do pracy w tle i włączy autostart,
-- po zaznaczeniu opcji **Kodi** doinstaluje Kodi (jeśli brak) i dodatek **Obraz w obrazie (PiP)**, włączy w Kodi sterowanie z tego komputera (port `9090`) i dodatki z nieznanych źródeł, a opcjonalnie zainstaluje **Elementum + Elementum Burst + TMDb Helper + player Elementum**,
-- od razu uruchomi widżet na pasku zadań.
+## What you can do
 
-> **Pierwsze uruchomienie YouTube Music:** jeśli nie byłeś wcześniej zalogowany w aplikacji YouTube Music, po instalacji otworzy się okno logowania. Zaloguj się na swoje konto Google i zamknij okno przyciskiem **X** — od tego momentu aplikacja będzie działać w tle.
+- **Control playback from your taskbar.** Play, pause, skip, seek, adjust volume, and check what’s playing without leaving your current app.
+- **Get to the music you want.** Browse queues, playlists, liked tracks, and recently played items, or search from the widget.
+- **Make playback part of your desktop.** Show album art or a supported video thumbnail as your Windows wallpaper while media is playing. Your usual wallpaper returns when playback stops or pauses.
+- **Bring browser players into the widget.** The optional YTMusicTaskbar Bridge connects supported sites such as YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix, Apple Music, and more.
+- **Keep a video in view.** Use Picture-in-Picture in supported browser players or install the optional Kodi PiP add-on.
+- **Stay up to date.** The updater checks GitHub Releases and verifies the installer’s SHA-256 checksum before running it.
 
-## Automatyczne aktualizacje
+## Get started
 
-Skórka, mostek, wtyczki DLL i dodatek Kodi są wydawane razem jako jedna zsynchronizowana paczka (`version.json`).
-- Aplikacja automatycznie sprawdza nowe wydania w GitHub Releases, **weryfikuje sumę kontrolną SHA-256** instalatora i aktualizuje wszystkie składniki naraz bez utraty Twoich plików `Settings.inc` i `Local.inc` (nie przerywa grającej muzyki ani filmu).
-- Tryb aktualizacji możesz zmienić w `Settings.inc` (`AutoUpdate=Auto` / `Prompt` / `Off`) lub sprawdzić ręcznie przez **PPM na widżet → Check for Updates**.
+1. Download the latest **`YTMusicTaskbar-Setup-v*.exe`** from [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest).
+2. Run the installer. It can install the required components, set up YouTube Music for background playback, and add Kodi PiP if you choose it.
+3. If YouTube Music asks you to sign in, finish signing in and close its window. It will keep running in the background.
+4. Right-click the widget to browse your music, open settings, or check for updates.
 
-## Tapeta z okładki lub miniatury
+**Requirements:** 64-bit Windows 10 or 11. An internet connection is needed during setup. The installer can install Rainmeter, Node.js, and YouTube Music if they are missing.
 
-Gdy gra muzyka, widżet ustawia na pulpicie okładkę piosenki, a gdy oglądasz film albo stream, jego miniaturę. Po zapauzowaniu wraca Twoja tapeta Windows, zapamiętana przy pierwszym uruchomieniu widżetu. Filmy i streamy z przeglądarki wymagają [rozszerzenia](#rozszerzenie-przeglądarki-youtube-spotify-twitch-kick-pip).
+## Browser extension
 
-Styl wybierasz w instalatorze, a później w `Settings.inc` (`WallpaperMode`):
-- `Ambient` — rozmyte tło w kolorach okładki i ostra okładka na środku (domyślnie),
-- `Center` — sama okładka na ciemnym tle,
-- `Fill` — okładka na cały ekran,
-- `Off` — tapeta z okładki wyłączona.
+The extension is optional. Install it if you want the widget to control media playing in supported browser tabs, show browser playback details, or use browser Picture-in-Picture controls.
 
-Żeby szybko ją włączyć lub wyłączyć, kliknij **prawym przyciskiem myszy na widżet → Cover Art Wallpaper: On / Off**.
+Until YTMusicTaskbar Bridge is available in the Chrome Web Store or Microsoft Edge Add-ons, load it in developer mode:
 
-## Kodi i obraz w obrazie (PiP)
+1. Open `chrome://extensions` in Chrome, Brave, or Opera, or `edge://extensions` in Edge.
+2. Turn on **Developer mode**, then choose **Load unpacked**.
+3. Select the `extension` folder inside your YTMusicTaskbar installation. The installer also opens a short [setup guide](installer/extension_setup.html).
 
-Dodatek **Picture-in-Picture (PiP)** zmienia okno Kodi w małe okienko z samym filmem. Zostaje ono nad innymi programami, więc możesz oglądać i robić w tym czasie coś innego. Działa w Kodi na Windows.
+The extension runs only on the media sites listed in its manifest. See the [privacy policy](PRIVACY.md) for details.
 
-**Włączanie:** naciśnij **Ctrl+Alt+P** (na polskiej klawiaturze też prawy Alt+P) albo kliknij przycisk PiP na widżecie. Tak samo wracasz do zwykłego okna Kodi.
+## Kodi Picture-in-Picture
 
-- Po najechaniu myszą pojawiają się przyciski: pauza, 10 sekund do tyłu i do przodu, wyciszenie i pasek postępu, a w serialach także następny odcinek.
-- Przeciągnij obraz, żeby przesunąć okienko, albo krawędź lub róg, żeby zmienić jego rozmiar.
-- W menu widżetu (PPM) masz **Kodi: Continue Watching / Search (PiP)** z listą zaczętych filmów i seriali oraz **Kodi: Search Elementum (PiP)**, czyli wyszukiwarkę. To, co stamtąd włączysz, od razu gra w okienku.
+Kodi PiP is an optional installer component. It turns Kodi’s own video window into a small, always-on-top window, so the video keeps playing while you use other apps. You can install or repair Kodi and its add-on later from the YTMusicTaskbar shortcut in the Start menu. Elementum, Elementum Burst, and TMDb Helper are optional extras.
 
-**Instalacja razem z widżetem:** zaznacz w instalatorze **Kodi + dodatek Obraz w obrazie (PiP)**, a jeśli chcesz też wyszukiwarkę, **Elementum + Elementum Burst + TMDb Helper**. Możesz to zrobić także później z Menu Start: **YTMusicTaskbar → Zainstaluj lub napraw Kodi + PiP + Elementum**.
+The PiP add-on is also available as a standalone ZIP in [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest). For controls and manual installation steps, see the [Kodi add-on guide](kodi/script.obrazwobrazie/README.md).
 
-**Sam dodatek, bez widżetu:** pobierz plik `script.obrazwobrazie-….zip` z zakładki [**Releases**](https://github.com/marcinbuk/YTMusicTaskbar/releases) i w Kodi wybierz **Dodatki → Zainstaluj z pliku zip** (Kodi poprosi o zgodę na **Nieznane źródła**). Potem uruchom Kodi ponownie.
+## Updates, settings, and support
 
-Róg ekranu, rozmiar okienka i skrót zmienisz w Kodi: **Dodatki → Moje dodatki → Programy → Picture-in-Picture (PiP) → Konfiguruj**.
+- **Updates:** Automatic checks run about every 12 hours. Set `AutoUpdate` in `Settings.inc` to `Auto`, `Prompt`, or `Off`, or choose **Check for Updates** from the widget menu.
+- **Settings:** Right-click the widget and choose **Widget Settings**, or open `Settings.inc` from the Start menu. Your `Settings.inc` and `Local.inc` are preserved during updates.
+- **Uninstall:** Go to **Windows Settings → Apps → Installed apps → YTMusicTaskbar → Uninstall**.
+- **Report a problem:** Choose **Report Bug / Send Logs...** from the widget menu. The tool removes sensitive values from diagnostic logs, saves a ZIP on your Desktop, and opens an issue form. Review the report and submit it yourself.
+- **Need help or have an idea?** [Report a bug](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=bug_report.yml) or [suggest a feature](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=feature_request.yml). Please check existing issues first.
 
-## Rozszerzenie przeglądarki (YouTube, Spotify, Twitch, Kick, PiP)
+## Privacy and license
 
-Rozszerzenie **YTMusicTaskbar Bridge** jest opcjonalne — potrzebujesz go, jeśli chcesz sterować z paska zadań także kartami w przeglądarce, korzystać z kontekstowej wyszukiwarki w danym serwisie i używać przycisku PiP. Działa **wyłącznie** na 16 jawnie wskazanych serwisach multimedialnych (bez szerokiego dostępu `*://*/*`).
+The widget and extension exchange playback data over localhost. Some optional features connect to GitHub for updates or download Kodi add-ons from their project repositories. YTMusicTaskbar has no telemetry or project-run account service. Read the full [privacy policy](PRIVACY.md).
 
-Dopóki rozszerzenie nie zostanie opublikowane w Chrome Web Store / Microsoft Edge Add-ons, możesz zainstalować je w **trybie deweloperskim** (ok. 15 sekund):
+YTMusicTaskbar is open source under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) and the [plugin build guide](plugins/src/README.md) for component and source details.
 
-1. Na końcu instalacji otworzy się okno pomocnicze z przyciskiem **Kopiuj ścieżkę** (folder `%LOCALAPPDATA%\YTMusicTaskbar\extension`).
-2. Otwórz `chrome://extensions` (Chrome / Brave / Opera) lub `edge://extensions` (Edge) i włącz **Tryb dewelopera**.
-3. Kliknij **Załaduj rozpakowane** i wklej skopiowaną ścieżkę.
+Contributions are welcome. Start with the [contribution guide](CONTRIBUTING.md).
 
-## Zgłaszanie błędów (Wyślij logi)
-
-Jeśli coś nie działa poprawnie, kliknij **PPM na widżet → Report Bug / Send Logs...** (albo skrót w Menu Start **Zgłoś błąd (Wyślij logi)**):
-- skrypt automatycznie zbiera logi i **usuwa z nich dane prywatne** (nazwę użytkownika Windows, klucz TMDb, ścieżki prywatne, tokeny),
-- zapisuje paczkę `.zip` na Pulpicie i otwiera gotowy formularz zgłoszenia na [GitHub Issues](https://github.com/marcinbuk/YTMusicTaskbar/issues).
-
-## Ustawienia i odinstalowanie
-
-- **Ustawienia widżetu:** PPM na widżet → **Widget Settings** (po zapisaniu wybierz **Fit to Taskbar**).
-- **Własne zmiany w skórce:** wpisz je w pliku `Local.inc` obok `Settings.inc`. Wczytuje się jako ostatni i aktualizacje go nie nadpisują.
-- **Odinstalowanie:** Windows **Ustawienia → Aplikacje → Zainstalowane aplikacje → YTMusicTaskbar → Odinstaluj**.
-
-## Prywatność i licencja
-
-- Cała komunikacja odtwarzacza odbywa się lokalnie (`127.0.0.1`), bez telemetrii ([Polityka prywatności](PRIVACY.md)).
-- Projekt udostępniany na licencji **MIT** ([LICENSE](LICENSE), zależności firm trzecich: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), kody źródłowe i kompilacja wtyczek DLL: [plugins/src/README.md](plugins/src/README.md)).
+If YTMusicTaskbar makes your day a little easier, a ⭐ helps more people find it.

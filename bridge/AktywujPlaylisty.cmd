@@ -19,38 +19,38 @@ if not defined NODE (
 )
 
 if not defined NODE (
-  echo BLAD: Nie znaleziono Node.js ^(node.exe^). Zainstaluj Node.js LTS i uruchom skrypt ponownie.
+  echo ERROR: Node.js ^(node.exe^) was not found. Install Node.js LTS and run this script again.
   pause
   exit /b 1
 )
 
 if not exist "%PATCHER%" (
-  echo BLAD: Brak pliku %PATCHER%
+  echo ERROR: Required file not found: %PATCHER%
   pause
   exit /b 1
 )
 
-echo [1/4] Zamykam YouTube Music i stary mostek...
+echo [1/4] Closing YouTube Music and the old bridge...
 taskkill /IM "YouTube Music.exe" /F >nul 2>&1
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*ytm_pear_bridge.mjs*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 timeout /t 2 /nobreak >nul
 
-echo [2/4] Nakladam poprawki Pear Desktop ^(ukryty start, API, playlisty, shuffle^)...
+echo [2/4] Applying Pear Desktop patches ^(background launch, API, playlists, shuffle^)...
 "%NODE%" "%PATCHER%" --configure-config --force
 if errorlevel 1 (
   echo.
-  echo BLAD: Nie udalo sie spatchowac Pear Desktop. Upewnij sie, ze YouTube Music Desktop App jest zainstalowany i zamkniety.
+  echo ERROR: Could not patch Pear Desktop. Make sure YouTube Music Desktop App is installed and closed.
   pause
   exit /b 1
 )
 
-echo [3/4] Uruchamiam YouTube Music w tle i mostek...
+echo [3/4] Starting YouTube Music in the background and launching the bridge...
 start "" wscript.exe //B "%YTMVBS%"
 timeout /t 2 /nobreak >nul
 start "" wscript.exe //B "%BRIDGE%"
 timeout /t 1 /nobreak >nul
 
-echo [4/4] Odswiezam / uruchamiam Rainmeter...
+echo [4/4] Refreshing or starting Rainmeter...
 if exist "%RM%" (
   tasklist /FI "IMAGENAME eq Rainmeter.exe" 2>nul | find /I "Rainmeter.exe" >nul
   if errorlevel 1 (
@@ -61,6 +61,6 @@ if exist "%RM%" (
 )
 
 echo.
-echo GOTOWE! YouTube Music dziala w tle, mostek i widzet sa aktywne.
+echo DONE! YouTube Music is running in the background, and the bridge and widget are active.
 timeout /t 2 /nobreak >nul
 exit /b 0

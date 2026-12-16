@@ -38,7 +38,7 @@ function Sanitize-DiagText {
 
 function Read-TailSanitized {
     param([string]$Path, [int]$Lines = 80, [string]$FilterRegex = "")
-    if (-not $Path -or -not (Test-Path $Path)) { return "(brak pliku)" }
+    if (-not $Path -or -not (Test-Path $Path)) { return "(file not found)" }
     try {
         $raw = Get-Content -Path $Path -Tail $Lines -ErrorAction Stop
         if ($FilterRegex) {
@@ -46,7 +46,7 @@ function Read-TailSanitized {
         }
         return Sanitize-DiagText (($raw -join "`n").Trim())
     } catch {
-        return "(nie udało się odczytać: $($_.Exception.Message))"
+        return "(could not read file: $($_.Exception.Message))"
     }
 }
 
@@ -56,7 +56,7 @@ function Read-SettingsSanitized {
     if (-not $p -or -not (Test-Path $p)) {
         $p = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc"
     }
-    if (-not $p -or -not (Test-Path $p)) { return "(brak Settings.inc)" }
+    if (-not $p -or -not (Test-Path $p)) { return "(Settings.inc not found)" }
     try {
         $bytes = [System.IO.File]::ReadAllBytes($p)
         $txt = if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) {
@@ -67,7 +67,7 @@ function Read-SettingsSanitized {
         $lines = ($txt -split "`r?`n") | Where-Object { $_.Trim() -and -not $_.Trim().StartsWith(";") }
         return Sanitize-DiagText ($lines -join "`n")
     } catch {
-        return "(błąd odczytu Settings.inc)"
+        return "(could not read Settings.inc)"
     }
 }
 
@@ -96,7 +96,7 @@ $rmInstalled = Test-Path "$env:ProgramFiles\Rainmeter\Rainmeter.exe"
 $pearInstalled = (Test-Path "$env:LOCALAPPDATA\Programs\youtube-music\YouTube Music.exe") -or (Test-Path "$env:LOCALAPPDATA\Programs\pear-desktop\Pear Desktop.exe")
 $kodiInstalled = Test-Path "$env:APPDATA\Kodi"
 
-$bridgeStatus = "(mostek nie odpowiada na 127.0.0.1:26539)"
+$bridgeStatus = "(bridge is not responding at 127.0.0.1:26539)"
 try {
     $st = Invoke-RestMethod -Uri "http://127.0.0.1:26539/status" -TimeoutSec 2 -ErrorAction Stop
     $bridgeStatus = Sanitize-DiagText ($st | ConvertTo-Json -Depth 6)
@@ -116,7 +116,7 @@ New-Item -ItemType Directory -Force -Path $staging | Out-Null
 $envSummary = @"
 - YTMusicTaskbar: v$ver
 - Windows: $osVer
-- Node.js: $(if ($nodeVer) { $nodeVer } else { "nie wykryto w PATH" })
+- Node.js: $(if ($nodeVer) { $nodeVer } else { "not found on PATH" })
 - Rainmeter: $rmInstalled | Pear Desktop: $pearInstalled | Kodi: $kodiInstalled
 - Timestamp: $(Get-Date -Format "yyyy-MM-dd HH:mm:ss zzz")
 "@
@@ -148,23 +148,23 @@ $shortStatus = $bridgeStatus
 if ($shortStatus.Length -gt 1000) { $shortStatus = $shortStatus.Substring(0, 1000) + "`n..." }
 
 $issueBody = @"
-### Opis problemu
-*(Napisz krótko co nie działa lub co się wydarzyło)*
+### What happened?
+*(Briefly describe what went wrong or what you expected to happen.)*
 
-### Środowisko
+### Environment
 $envSummary
 
-### Status mostka (`/status`)
+### Bridge status (`/status`)
 ``````json
 $shortStatus
 ``````
 
-### Ostatnie logi mostka (`ytm_pear_bridge.log`)
+### Recent bridge logs (`ytm_pear_bridge.log`)
 ``````text
 $shortBridgeLog
 ``````
 
-*(Pełna paczka zanonimizowanych logów została zapisana w: `YTMusicTaskbar-Logs-$stamp.zip` — możesz ją opcjonalnie przeciągnąć do tego zgłoszenia.)*
+*(A log bundle is available as `YTMusicTaskbar-Logs-$stamp.zip`. Review it before attaching it to this report.)*
 "@
 
 if ($DryRun) {
@@ -179,7 +179,7 @@ $titleEnc = [System.Uri]::EscapeDataString("[Bug v$ver] ")
 $bodyEnc = [System.Uri]::EscapeDataString($issueBody)
 $issueUrl = "https://github.com/$Repo/issues/new?labels=bug&title=$titleEnc&body=$bodyEnc"
 if ($issueUrl.Length -gt 7500) {
-    $shortBody = "### Opis problemu`n`n### Środowisko`n$envSummary`n`n*(Wklej logi ze schowka Ctrl+V lub przeciągnij plik `YTMusicTaskbar-Logs-$stamp.zip` z pulpitu.)*"
+    $shortBody = "### What happened?`n`n### Environment`n$envSummary`n`n*(Paste the log summary with Ctrl+V or attach `YTMusicTaskbar-Logs-$stamp.zip` from your Desktop.)*"
     $issueUrl = "https://github.com/$Repo/issues/new?labels=bug&title=$titleEnc&body=$([System.Uri]::EscapeDataString($shortBody))"
 }
 
@@ -187,11 +187,11 @@ Start-Process $issueUrl
 
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.MessageBox]::Show(
-    "Zebrano zanonimizowane logi (bez haseł, kluczy API i nazwy użytkownika).`n`n" +
-    "1. Otworzyłem gotowy formularz zgłoszenia błędu na GitHubie — opisz krótko problem i kliknij Create.`n" +
-    "2. Pełną paczkę logów zapisałem tutaj (możesz ją przeciągnąć do zgłoszenia):`n$zipPath`n`n" +
-    "Podsumowanie logów zostało też skopiowane do schowka (Ctrl+V).",
-    "YTMusicTaskbar — Wyślij logi",
+    "Anonymized logs are ready. Passwords, API keys, and your Windows account name were removed.`n`n" +
+    "1. A GitHub issue form is open. Describe the problem and click Create when you’re ready.`n" +
+    "2. The full log bundle is saved here. You can attach it to the report:`n$zipPath`n`n" +
+    "A short log summary was also copied to your clipboard (Ctrl+V).",
+    "YTMusicTaskbar — Send logs",
     [System.Windows.Forms.MessageBoxButtons]::OK,
     [System.Windows.Forms.MessageBoxIcon]::Information
 ) | Out-Null

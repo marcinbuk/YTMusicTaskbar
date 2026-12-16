@@ -270,7 +270,7 @@ typedef struct {
   int likedOffset;
   int likedSelectedPos;
   int likedLoaded;
-  int viewMode; /* 0=Następne, 1=Polubione */
+  int viewMode; /* 0=Up next, 1=Liked */
   ULONGLONG loadingUntilMs;
   PlaylistItem pl[MAX_PLAYLISTS];
   int plCount;
@@ -285,7 +285,7 @@ typedef struct {
   SOCKET sock;
 } ClientParam;
 
-/* --- v19: dodatkowe widoki okienka (Ostatnio grane / Wyniki wyszukiwania / Dodaj do playlisty) --- */
+/* --- v19: extra popup views (Recently played / Search results / Add to playlist) --- */
 #define XV_NONE 0
 #define XV_HISTORY 2
 #define XV_SEARCH 3
@@ -301,10 +301,10 @@ typedef struct {
   int offset;
   int selectedPos;
   int loaded;
-  WCHAR sub[STR_CAP]; /* dopisek w nagłówku, np. nazwa dodawanego utworu */
+  WCHAR sub[STR_CAP]; /* header subtitle, e.g. the name of a track being added */
 } ExtraView;
 
-/* Jedno miejsce, z którego okienko bierze listę: kolejka, Polubione albo dodatkowy widok */
+/* Single source for the popup list: queue, Liked, or another view */
 typedef struct {
   QueueChannel* q;
   ExtraView* xv;
@@ -312,7 +312,7 @@ typedef struct {
   int cnt;
   int* pOff;
   int* pSel;
-  int mode; /* 0=Następne, 1=Polubione, 2=Ostatnio grane, 3=Wyniki, 4=Playlisty do wyboru */
+  int mode; /* 0=Up next, 1=Liked, 2=Recently played, 3=Search results, 4=Choose a playlist */
 } ViewRef;
 
 typedef struct {
@@ -370,19 +370,19 @@ static WCHAR g_sText[SEARCH_CAP];
 static int g_sLen = 0;
 static int g_sCaret = 0;
 static int g_sSeq = 0;     /* numer ostatniej zmiany tekstu */
-static int g_sSentSeq = 0; /* zapytanie wysłane do mostka */
-static int g_sDoneSeq = 0; /* zapytanie, na które przyszła odpowiedź */
+static int g_sSentSeq = 0; /* request sent to the bridge */
+static int g_sDoneSeq = 0; /* request that received a response */
 static int g_sErr = 0;
 static QueueChannel* g_sChan = (QueueChannel*)0;
-static int g_hiRow = -1;   /* pozycja na liście podświetlona strzałkami */
-static int g_hiVis = -1;   /* ... i jej wiersz w okienku */
+static int g_hiRow = -1;   /* list row highlighted with the arrow keys */
+static int g_hiVis = -1;   /* ... and its row in the popup */
 static KbHook g_kb[4];
 static int g_pinnedDll = 0;
 
 static SrcItem g_src[SRC_MAX];
 static int g_srcCount = 0;
-static int g_srcId = -1;   /* -1 = automatycznie */
-static int g_srcAuto = -1; /* slot, który WebNowPlaying wybiera sam */
+static int g_srcId = -1;   /* -1 = automatic */
+static int g_srcAuto = -1; /* slot selected automatically by WebNowPlaying */
 static unsigned int g_srcPinMask = 0;
 static WCHAR g_srcPinName[40];
 static WCHAR g_srcCurName[40];
@@ -396,7 +396,7 @@ static int g_fsStable = 0;
 static WCHAR g_fsExe[64];
 static ULONGLONG g_fsLastMs = 0;
 
-static int g_sleepMode = 0; /* 0=wył., 1=odliczanie, 2=po końcu utworu/odcinka */
+static int g_sleepMode = 0; /* 0=off, 1=countdown, 2=after the track or episode */
 static ULONGLONG g_sleepUntilSec = 0;
 static WCHAR g_sleepLabel[48];
 static int g_optAutoResume = 1;
@@ -1009,7 +1009,7 @@ static QueueChannel* active_q_channel(void) {
 
 static void send_bridge_cmd(const char* cmd);
 
-/* Wszystkie *_locked wołać wewnątrz g_cs */
+/* Call every *_locked function while holding g_cs */
 static int is_kodi_name(const WCHAR* n) {
   return wcs_istartswith(n, L"Kodi");
 }
@@ -1125,7 +1125,7 @@ static void parse_search_frame(QueueChannel* ch, const char* data, int len) {
   EnterCriticalSection(&g_cs);
   int stale = (seq != g_sSeq || (g_sChan && ch != g_sChan));
   LeaveCriticalSection(&g_cs);
-  if (stale) return; /* użytkownik wpisał już coś innego */
+  if (stale) return; /* the user has already entered something else */
   parse_items_payload(x->items, XV_CAP, &x->count, &x->offset, &x->selectedPos, data, len, 0);
   EnterCriticalSection(&g_cs);
   if (isNew) {
@@ -1152,7 +1152,7 @@ static void parse_xlist_frame(ExtraView* x, const char* data, int len, int hdrLe
   LeaveCriticalSection(&g_cs);
 }
 
-/* Ramki dochodzące tylko od mostka; 1 = obsłużona */
+/* Frames come only from the bridge; 1 means handled */
 static int handle_bridge_frame(const char* p, int len) {
   if (starts_a(p, len, "HISTORY")) {
     parse_xlist_frame(&g_xv[XV_HISTORY - XV_HISTORY], p, len, 7);
@@ -1327,7 +1327,7 @@ static void start_pip_key_worker(int wasMin) {
 static void handle_client(QueueChannel* ch, SOCKET c) {
   DWORD rcvTmo = 250;
   setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (const char*)&rcvTmo, sizeof(rcvTmo));
-  int noDelay = 1; /* bez tego polecenia potrafią czekać ~40-200 ms na potwierdzenie nagłówka ramki */
+  int noDelay = 1; /* without this, commands can wait ~40–200 ms for the frame header response */
   setsockopt(c, 6 /* IPPROTO_TCP */, 1 /* TCP_NODELAY */, (const char*)&noDelay, sizeof(noDelay));
 
   char req[2048];
@@ -1353,14 +1353,14 @@ static void handle_client(QueueChannel* ch, SOCKET c) {
   const char* k = str_find(req, "Sec-WebSocket-Key:");
   if (!k) k = str_find(req, "sec-websocket-key:");
   if (!k) {
-    /* Zwykłe zapytanie HTTP: rozszerzenie sprawdza nim po cichu, czy widżet już działa */
+    /* Plain HTTP request used by the extension to quietly check whether the widget is running */
     if (starts_a(req, total, "GET ") || starts_a(req, total, "HEAD ")) {
       const char* okResp = "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
       send_all(c, okResp, str_len(okResp));
     }
     return;
   }
-  /* Strona internetowa nie ma tu czego szukać: łączy się tylko mostek (bez Origin) i rozszerzenie (chrome-extension://) */
+  /* Web pages are not allowed here: only the bridge (no Origin header) and extension (chrome-extension://) connect */
   const char* org = str_find(req, "\nOrigin:");
   if (!org) org = str_find(req, "\norigin:");
   if (org) {
@@ -1604,7 +1604,7 @@ static DWORD __stdcall server_thread_fn(void* param) {
   SOCKET ls = socket(AF_INET, SOCK_STREAM, 0);
   if (ls == INVALID_SOCKET) return 1;
 
-  /* Na wyłączność: starsza kopia wtyczki ani inny program nie przejmie tego portu */
+  /* Exclusive access keeps an older plugin copy or another program from taking this port */
   int yes = 1;
   setsockopt(ls, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char*)&yes, sizeof(yes));
 
@@ -1829,7 +1829,7 @@ static void center_on_selected(ViewRef* v) {
   *v->pOff = off;
 }
 
-/* Mówi mostkowi/rozszerzeniu, które wiersze widać (dosyła wtedy ich okładki) */
+/* Tell the bridge and extension which rows are visible so they can fetch their artwork */
 static void notify_view(ViewRef* v) {
   if (!v->q || v->q->clientSock == INVALID_SOCKET) return;
   char cmd[48];
@@ -1884,7 +1884,7 @@ static int play_row_locked(ViewRef* v, int idx) {
     k = append_a(cmd, 0, 64, "SEARCHPLAY ");
     k += int_to_ascii(g_sDoneSeq, cmd + k);
     k = append_a(cmd, k, 64, " ");
-    if (v->arr[idx].dur[0] == 0x203A) mark = 0; /* wykonawca: otwiera listę, nic nie zaczyna grać */
+    if (v->arr[idx].dur[0] == 0x203A) mark = 0; /* artist row: opens a list without starting playback */
   } else if (v->mode == XV_PICKER) {
     k = append_a(cmd, 0, 64, "PICKERADD ");
     mark = 0;
@@ -1901,8 +1901,8 @@ static int play_row_locked(ViewRef* v, int idx) {
 }
 
 /* ------------------------------------------------------------------
-   Klawiatura: okienko kolejki i tak dostaje fokus, więc litery trafiają
-   prosto do pola szukania (bez osobnego okna edycji).
+   Keyboard: the queue popup already receives focus, so keystrokes reach
+   the search field directly (without a separate edit window).
    ------------------------------------------------------------------ */
 static KbHook* kb_find(HWND h) {
   if (!h) return (KbHook*)0;
@@ -1997,7 +1997,7 @@ static int search_delete_after(void) {
   return 1;
 }
 
-/* Schowek czytamy poza sekcją krytyczną: inny program może odpowiadać powoli */
+/* Read the clipboard outside the critical section because another app may respond slowly */
 static int read_clipboard(HWND hwnd, WCHAR* out, int cap) {
   int n = 0;
   if (!OpenClipboard(hwnd)) return 0;
@@ -2164,7 +2164,7 @@ static LRESULT __stdcall kb_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
   return CallWindowProcW(prev, hwnd, msg, wp, lp);
 }
 
-/* Biblioteka zostaje w pamięci do końca pracy Rainmetera (porty i tak zwalnia ostatni Finalize) */
+/* Keep the library loaded until Rainmeter exits; the final Finalize call releases the ports */
 static int pin_dll(void) {
   if (!g_pinnedDll) {
     HMODULE self = (HMODULE)0;
@@ -2181,7 +2181,7 @@ static void kb_install(HWND hwnd, void* skin) {
     if (!g_kb[i].hwnd) kb = &g_kb[i];
   }
   if (!kb) return;
-  if (!pin_dll()) return; /* okno zamyka się z wnętrza własnej procedury, więc jej kod nie może zniknąć */
+  if (!pin_dll()) return; /* the window closes inside its own procedure, so its code must stay loaded */
   LONG_PTR prev = GetWindowLongPtrW(hwnd, GWLP_WNDPROC);
   if (!prev || prev == (LONG_PTR)kb_wnd_proc) return;
   kb->prev = (WNDPROC)prev;
@@ -2206,7 +2206,7 @@ static void kb_uninstall(HWND hwnd) {
 }
 
 /* ------------------------------------------------------------------
-   Teksty nowych pomiarów
+   New measure strings
    ------------------------------------------------------------------ */
 static int note_active(void) {
   return g_noteUntilMs && g_note[0] && GetTickCount64() < g_noteUntilMs;
@@ -2310,7 +2310,7 @@ static double fill_opt_menu(MeasureData* m) {
 }
 
 /* ------------------------------------------------------------------
-   Źródła: co jest otwarte naraz i które z nich pokazuje widżet
+   Sources: what is open at the same time and which one the widget displays
    ------------------------------------------------------------------ */
 static int is_ytm_name(const WCHAR* n) {
   return wcs_ieq(n, L"YouTube Music Desktop") || wcs_ieq(n, L"YouTube Music.exe") || wcs_ieq(n, L"YouTubeMusic.exe");
@@ -2391,7 +2391,7 @@ static void src_apply(void* skin) {
   else wcs_append(b, 96, L"active");
   wcs_append(b, 96, L"\"");
   pRmExecute(skin, b);
-  /* WebNowPlaying odświeża wartości dopiero po jakimś zdarzeniu, więc mostek wysyła je od razu */
+  /* WebNowPlaying refreshes values only after an event, so the bridge sends them immediately */
   if (g_pearCh.connected) send_bridge_cmd("CMD WNPPOKE");
   else bridge_http_cmd("WNPPOKE");
 }
@@ -2405,7 +2405,7 @@ static void src_step(void* skin, int dir) {
   } else {
     g_srcId = g_src[nxt].slot;
     wcs_copy(g_srcPinName, 40, g_src[nxt].name);
-    g_srcPinMask = 0xFFFFFFFFu; /* dokładną maskę ustawi najbliższy przegląd */
+    g_srcPinMask = 0xFFFFFFFFu; /* the next scan will set the exact mask */
   }
   wcs_copy(g_srcCurName, 40, g_src[nxt].name);
   src_apply(skin);
@@ -2430,7 +2430,7 @@ static int rm_measure_text(void* rm, const WCHAR* name, int slot, WCHAR* out, in
   wcs_append(q, 48, L"]");
   LPCWSTR r = pRmReplaceVariables ? pRmReplaceVariables(rm, q) : (LPCWSTR)0;
   wcs_copy(out, cap, r ? r : L"");
-  if (wcs_ieq(out, q)) out[0] = 0; /* skórka nie ma takiego pomiaru */
+  if (wcs_ieq(out, q)) out[0] = 0; /* the skin does not define this measure */
   return out[0] ? 1 : 0;
 }
 
@@ -2439,7 +2439,7 @@ static int is_shell_cls(const WCHAR* cls) {
          wcs_ieq(cls, L"Windows.UI.Core.CoreWindow") || wcs_ieq(cls, L"Shell_InputSwitchTopLevelWindow");
 }
 
-/* 1 = na pierwszym planie jest pełny ekran; exe = nazwa programu */
+/* 1 = a full-screen app is in the foreground; exe = process name */
 static int fs_probe(WCHAR* exe, int cap) {
   exe[0] = 0;
   HWND fg = GetForegroundWindow();
@@ -2459,7 +2459,7 @@ static int fs_probe(WCHAR* exe, int cap) {
   }
   if (!full) {
     int st = 0;
-    if (SHQueryUserNotificationState(&st) == 0 && st == 3) full = 1; /* gra w wyłącznym pełnym ekranie */
+    if (SHQueryUserNotificationState(&st) == 0 && st == 3) full = 1; /* a game is using exclusive full screen */
   }
   if (!full) return 0;
   DWORD pid = 0;
@@ -2487,7 +2487,7 @@ static void fs_watch(int resend) {
   int st = fs_probe(exe, 64);
   int same = (st == g_fsState && (!st || wcs_ieq(exe, g_fsExe)));
   if (same && !resend) { g_fsStable = 0; return; }
-  if (!same && ++g_fsStable < 2 && !resend) return; /* dwa zgodne odczyty pod rząd */
+  if (!same && ++g_fsStable < 2 && !resend) return; /* wait for two matching readings in a row */
   g_fsStable = 0;
   g_fsState = st;
   wcs_copy(g_fsExe, 64, exe);
@@ -2523,14 +2523,14 @@ static double src_scan(MeasureData* m) {
     if (r->web && wcs_istartswith(r->name, L"Kodi")) kodi = 1;
   }
 
-  /* Windows zgłasza te same programy drugi raz (sesje multimedialne) – zostaje jeden wpis */
+  /* Windows can report the same app twice through media sessions; keep only one entry */
   for (int i = 0; i < n; i++) {
     RawSrc* r = &g_raw[i];
     if (!r->used || r->web) continue;
     if ((r->browser && anyWeb) || (pear && is_ytm_name(r->name)) || (kodi && wcs_istartswith(r->name, L"Kodi"))) r->used = 0;
   }
 
-  /* Który slot WebNowPlaying wybrał sam */
+  /* Which slot WebNowPlaying selected automatically */
   WCHAR an[40];
   rm_measure_text(m->rm, L"MeasureActN", -1, an, 40);
   rm_measure_text(m->rm, L"MeasureActA", -1, t, 64);
@@ -2546,7 +2546,7 @@ static double src_scan(MeasureData* m) {
   }
   g_srcAuto = autoSlot;
 
-  /* Ręczny wybór trzyma się, dopóki źródło istnieje i nie ruszyło nic nowego */
+  /* Keep a manual selection until its source disappears or something new starts playing */
   if (g_srcId >= 0) {
     unsigned int playMask = 0;
     for (int i = 0; i < n; i++) if (g_raw[i].used && g_raw[i].playing) playMask |= (1u << i);
@@ -2561,7 +2561,7 @@ static double src_scan(MeasureData* m) {
     }
   }
 
-  /* Jeden wpis na serwis: najlepiej ten, który widać, potem grający, potem ostatnio używany */
+  /* One entry per service: prefer the visible source, then the playing one, then the most recently used */
   int cnt = 0;
   for (int i = 0; i < n; i++) {
     RawSrc* r = &g_raw[i];
@@ -2593,7 +2593,7 @@ static double src_scan(MeasureData* m) {
   if (g_srcId >= 0) wcs_copy(g_srcCurName, 40, g_srcPinName);
   else wcs_copy(g_srcCurName, 40, autoSlot >= 0 ? g_raw[autoSlot].name : an);
 
-  /* Film/stream gra albo właśnie ucichł – mostek decyduje, czy wznowić muzykę */
+  /* A video or stream is playing or just stopped; the bridge decides whether to resume music */
   int resend = g_stateResend;
   if (resend) g_stateResend = 0;
   int ext = 0;
@@ -2622,7 +2622,7 @@ static double src_scan(MeasureData* m) {
 
   if (g_pauseExtReq) {
     g_pauseExtReq = 0;
-    /* Kodi zatrzymuje sam mostek, a muzykę YouTube Music – po ściszeniu – też mostek */
+    /* The bridge pauses Kodi and, after ducking its volume, YouTube Music */
     for (int i = 0; i < n && pRmExecute && m->skin; i++) {
       if (!g_raw[i].used || !g_raw[i].playing || is_ytm_name(g_raw[i].name) || wcs_istartswith(g_raw[i].name, L"Kodi")) continue;
       WCHAR b[64];
@@ -2717,13 +2717,13 @@ __declspec(dllexport) void Reload(void* data, void* rm, double* maxValue) {
     m->kbOwner = 1;
     kb_install(m->hwnd, m->skin);
   } else if (m->kind == MK_SRC_ID) {
-    fill_src_id(m); /* musi mieć wartość, zanim pomiary WebNowPlaying odczytają PlayerId */
+    fill_src_id(m); /* set this before WebNowPlaying measures read PlayerId */
   } else if (m->kind == MK_SRC_SCAN) {
     LPCWSTR s = pRmReadString(rm, L"Slots", L"12", 1);
     m->slots = parse_int_w(s, 12);
     if (m->slots < 1) m->slots = 1;
     if (m->slots > SRC_MAX) m->slots = SRC_MAX;
-    g_srcId = -1; /* świeżo wczytany widżet pokazuje to, co wybrał WebNowPlaying */
+    g_srcId = -1; /* a freshly loaded widget shows the source selected by WebNowPlaying */
   } else if (m->kind == MK_OPT_MENU) {
     LPCWSTR s = pRmReadString(rm, L"Key", L"", 1);
     wcs_copy(m->key, 24, s ? s : L"");
@@ -2771,7 +2771,7 @@ __declspec(dllexport) double Update(void* data) {
       val = (v.mode == 0 && v.q == &g_pearCh && g_pearCh.connected && g_isPearActive) ? 1.0 : 0.0;
       break;
     case MK_HDRTITLE:
-      if (note_active()) { /* komunikat zajmuje cały nagłówek */
+      if (note_active()) { /* the notice takes up the entire header */
         wcs_copy(m->strBuf, STR_CAP, g_note);
         if (m->strBuf[38]) { m->strBuf[37] = 0x2026; m->strBuf[38] = 0; }
         val = (double)v.mode;
@@ -3110,7 +3110,7 @@ static void seek_finish(MeasureData* m) {
   if (pct < 0) pct = g_lastSeekPct;
   pRmExecute(m->skin, L"!CommandMeasure MeasureSeekDrag \"Stop 1\"");
   if (pct >= 0) {
-    if (pct > 99) pct = 99; /* nie przeskakuj od razu do następnego utworu */
+    if (pct > 99) pct = 99; /* do not skip straight to the next track */
     seek_preview(m, pct);
     WCHAR bang[120];
     wcs_copy(bang, 120, L"!CommandMeasure MeasureTitle \"SetPosition ");
@@ -3121,8 +3121,8 @@ static void seek_finish(MeasureData* m) {
   pRmExecute(m->skin, L"!CommandMeasure MeasureSeekDrag \"Execute 2\"");
 }
 
-/* Gdy YouTube Music nie działa, mostek nie łączy się z kanałem kolejki. Uśpienie (np. samego Kodi)
-   i odświeżenie po zmianie źródła trafiają wtedy do jego portu sterującego zwykłym zapytaniem HTTP. */
+/* When YouTube Music is not running, the bridge cannot connect to the queue channel. Sleep (for Kodi alone)
+   and refresh-after-source-change commands then reach its control port as regular HTTP requests. */
 static DWORD __stdcall ctl_thread_fn(void* param) {
   char* req = (char*)param;
   WSADATA wsa;
@@ -3174,7 +3174,7 @@ static void sleep_without_channel(const WCHAR* what) {
     if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z'))) return;
   }
   if (!bridge_http_cmd(cmd)) return;
-  /* Mostek nie ma jak odesłać stanu, więc menu i komunikat pokazują to, o co poproszono */
+  /* The bridge cannot report state, so the menu and notice show the requested action */
   int min = parse_int_w(what, 0);
   EnterCriticalSection(&g_cs);
   g_sleepMode = min > 0 ? 1 : wcs_ieq(what, L"END") ? 2 : 0;
@@ -3185,7 +3185,7 @@ static void sleep_without_channel(const WCHAR* what) {
   LeaveCriticalSection(&g_cs);
 }
 
-/* Polecenia dodane w v19; 1 = obsłużone */
+/* Commands added in v19; 1 means handled */
 static int exec_v19(MeasureData* m, LPCWSTR args) {
   int wantHist = wcs_ieq(args, L"ToggleHistory");
   int wantPick = wcs_ieq(args, L"TogglePicker");
@@ -3239,7 +3239,7 @@ static int exec_v19(MeasureData* m, LPCWSTR args) {
     return 1;
   }
   if (wcs_istartswith(args, L"Sleep ") || wcs_istartswith(args, L"Opt ")) {
-    /* Sleep 15|30|60|END|OFF oraz Opt AutoResume|Duck trafiają do mostka bez zmian */
+    /* Sleep 15|30|60|END|OFF and Opt AutoResume|Duck pass through to the bridge unchanged */
     int isSleep = wcs_istartswith(args, L"Sleep ");
     if (isSleep && !g_pearCh.connected) {
       sleep_without_channel(args + 6);
@@ -3287,7 +3287,7 @@ __declspec(dllexport) void ExecuteBang(void* data, LPCWSTR args) {
   } else if (wcs_ieq(args, L"ToggleLiked")) {
     EnterCriticalSection(&g_cs);
     QueueChannel* q = active_q_channel();
-    if (g_xView != XV_NONE) { /* z historii/wyników prosto do Polubionych */
+    if (g_xView != XV_NONE) { /* go straight from history or search results to Liked */
       leave_xview_locked();
       q->viewMode = 1;
     } else {
@@ -3509,7 +3509,7 @@ __declspec(dllexport) void ExecuteBang(void* data, LPCWSTR args) {
     g_lastPopupCloseMs = GetTickCount64();
     g_volDragging = 0;
     EnterCriticalSection(&g_cs);
-    leave_xview_locked(); /* następne otwarcie zaczyna od kolejki */
+    leave_xview_locked(); /* the next time it opens, start with the queue */
     LeaveCriticalSection(&g_cs);
     g_hiRow = -1;
     g_hiVis = -1;

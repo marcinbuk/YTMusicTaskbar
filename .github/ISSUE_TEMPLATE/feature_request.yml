@@ -1,0 +1,27 @@
+name: Suggest a feature
+description: Share an idea that could make YTMusicTaskbar more useful.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape YTMusicTaskbar. A clear use case helps us understand which ideas will help the most people.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Describe the task or problem you run into.
+      placeholder: I’d like to…
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would make it easier?
+      description: Tell us how you imagine the feature working.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else?
+      description: Add examples, screenshots, or alternatives you have considered.

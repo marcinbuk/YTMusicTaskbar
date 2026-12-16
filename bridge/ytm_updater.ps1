@@ -63,14 +63,14 @@ function Test-PlaybackActive {
 }
 
 function Show-Msg {
-    param([string]$Text, [string]$Title = "YTMusicTaskbar — Aktualizacja", [string]$Icon = "Information")
+    param([string]$Text, [string]$Title = "YTMusicTaskbar — Updates", [string]$Icon = "Information")
     Add-Type -AssemblyName System.Windows.Forms
     $ic = [System.Windows.Forms.MessageBoxIcon]::$Icon
     [System.Windows.Forms.MessageBox]::Show($Text, $Title, [System.Windows.Forms.MessageBoxButtons]::OK, $ic) | Out-Null
 }
 
 function Ask-YesNo {
-    param([string]$Text, [string]$Title = "YTMusicTaskbar — Aktualizacja")
+    param([string]$Text, [string]$Title = "YTMusicTaskbar — Updates")
     Add-Type -AssemblyName System.Windows.Forms
     $res = [System.Windows.Forms.MessageBox]::Show(
         $Text, $Title,
@@ -93,11 +93,11 @@ function Verify-Sha256 {
         }
     }
     if (-not $expected) {
-        throw "Brak sumy kontrolnej SHA-256 dla pliku $fileName w SHA256SUMS.txt."
+        throw "No SHA-256 checksum was found for $fileName in SHA256SUMS.txt."
     }
     $actual = (Get-FileHash -Path $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $expected) {
-        throw "Niezgodna suma SHA-256 dla $fileName (oczekiwano $expected, otrzymano $actual)."
+        throw "SHA-256 checksum mismatch for $fileName (expected $expected, got $actual)."
     }
     return $true
 }
@@ -110,7 +110,7 @@ try {
 } catch {
     Write-UpdLog "Check failed: $($_.Exception.Message)"
     if ($Mode -eq "Manual" -and -not $SilentCheck -and -not $CheckOnly) {
-        Show-Msg "Nie udało się sprawdzić aktualizacji (brak połączenia z GitHub).`n$($_.Exception.Message)" "YTMusicTaskbar — Aktualizacja" "Warning"
+        Show-Msg "Could not check for updates. Check your connection and try again.`n$($_.Exception.Message)" "YTMusicTaskbar — Updates" "Warning"
     }
     exit 0
 }
@@ -139,7 +139,7 @@ if ($CheckOnly) {
 if (-not $hasUpdate) {
     Write-UpdLog "Up-to-date: local=$localVerStr remote=$remoteVerStr"
     if ($Mode -eq "Manual" -and -not $SilentCheck) {
-        Show-Msg "Masz najnowszą wersję YTMusicTaskbar (v$localVerStr)."
+        Show-Msg "You’re up to date with YTMusicTaskbar v$localVerStr."
     }
     exit 0
 }
@@ -147,7 +147,7 @@ if (-not $hasUpdate) {
 if (-not $exeAsset -or -not $sumAsset) {
     Write-UpdLog "Release $remoteTag missing installer or SHA256SUMS.txt; skipping."
     if ($Mode -eq "Manual" -and -not $SilentCheck) {
-        Show-Msg "Nowa wersja v$remoteVerStr jest na GitHubie, ale brakuje pliku instalatora lub SHA256SUMS.txt.`nSprawdź stronę: $($rel.html_url)" "YTMusicTaskbar — Aktualizacja" "Warning"
+        Show-Msg "Version v$remoteVerStr is available, but its installer or SHA256SUMS.txt file is missing.`nSee: $($rel.html_url)" "YTMusicTaskbar — Updates" "Warning"
     }
     exit 0
 }
@@ -162,7 +162,7 @@ if ($Mode -eq "Auto" -and $SilentCheck -and (Test-PlaybackActive)) {
 if ($Mode -ne "Auto") {
     $notes = ([string]$rel.body).Trim()
     if ($notes.Length -gt 480) { $notes = $notes.Substring(0, 480) + "..." }
-    $msg = "Dostępna jest nowa wersja YTMusicTaskbar: v$remoteVerStr (obecna: v$localVerStr).`n`n$notes`n`nCzy pobrać, zweryfikować SHA-256 i zainstalować aktualizację teraz?"
+    $msg = "YTMusicTaskbar v$remoteVerStr is available (you have v$localVerStr).`n`n$notes`n`nDownload it, verify the SHA-256 checksum, and install the update now?"
     if (-not (Ask-YesNo $msg)) {
         Write-UpdLog "User declined update to v$remoteVerStr."
         exit 0
@@ -193,7 +193,7 @@ try {
     Write-UpdLog "Update failed: $($_.Exception.Message)"
     Remove-Item -Path $exePath -Force -ErrorAction SilentlyContinue
     if ($Mode -ne "Auto" -or -not $SilentCheck) {
-        Show-Msg "Aktualizacja do v$remoteVerStr nie powiodła się:`n$($_.Exception.Message)" "YTMusicTaskbar — Błąd aktualizacji" "Error"
+        Show-Msg "Could not update to v$($remoteVerStr):`n$($_.Exception.Message)" "YTMusicTaskbar — Update failed" "Error"
     }
     exit 1
 }

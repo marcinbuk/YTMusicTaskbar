@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>YTMusicTaskbar Bridge — Instalacja rozszerzenia</title>
+  <title>YTMusicTaskbar Bridge — Browser extension setup</title>
   <style>
     :root {
       color-scheme: dark light;
@@ -75,36 +75,36 @@
     <div class="hdr">
       <img src="extension/icons/icon-128.png" alt="YTMusicTaskbar Bridge" />
       <div>
-        <h1>YTMusicTaskbar zainstalowany!</h1>
-        <div class="sub">Ostatni krok (opcjonalny): dodaj rozszerzenie przeglądarki dla YouTube, Spotify, Twitch, Kick i PiP</div>
+        <h1>YTMusicTaskbar is installed!</h1>
+        <div class="sub">One optional last step: add the browser extension for YouTube, Spotify, Twitch, Kick, and PiP.</div>
       </div>
     </div>
 
     <div class="card">
-      <strong>Instalacja w trybie deweloperskim (do czasu publikacji w Chrome Web Store / Edge Add-ons)</strong>
+      <strong>Developer mode setup (until the extension is available in the Chrome Web Store or Edge Add-ons)</strong>
       <div class="step">
         <div class="num">1</div>
-        <div>Otwórz w przeglądarce stronę rozszerzeń: <code>chrome://extensions</code> (Chrome/Brave) lub <code>edge://extensions</code> (Edge) i włącz przełącznik <strong>Tryb dewelopera</strong>.</div>
+        <div>Open your browser’s extensions page: <code>chrome://extensions</code> (Chrome or Brave) or <code>edge://extensions</code> (Edge), then turn on <strong>Developer mode</strong>.</div>
       </div>
       <div class="step">
         <div class="num">2</div>
-        <div>Kliknij <strong>Załaduj rozpakowane</strong> (Load unpacked) i wklej poniższą ścieżkę:
+        <div>Choose <strong>Load unpacked</strong> and select the folder shown below:
           <div class="path-box">
             <code id="extPath"></code>
-            <button id="copyBtn" type="button">Kopiuj ścieżkę</button>
+            <button id="copyBtn" type="button">Copy path</button>
           </div>
         </div>
       </div>
       <div class="step">
         <div class="num">3</div>
-        <div>Gotowe! Kliknij ikonę <strong>YTMusicTaskbar Bridge</strong> na pasku przeglądarki — oba wskaźniki (<code>:8974</code> i <code>:8975</code>) zmienią kolor na zielony.</div>
+        <div>That’s it! Click the <strong>YTMusicTaskbar Bridge</strong> icon in your browser toolbar. Both connection indicators (<code>:8974</code> and <code>:8975</code>) should turn green.</div>
       </div>
     </div>
 
     <div class="card note">
-      <strong>Wskazówka dla YouTube Music (Pear Desktop):</strong><br />
-      Jeśli to pierwsza instalacja, zaloguj się jednorazowo w oknie YouTube Music na swoje konto Google, a potem zamknij okno przyciskiem <strong>X</strong> — aplikacja schowa się w tle i od tej pory będzie uruchamiać się bez widocznego okna. Okno zawsze możesz przywołać prawym przyciskiem na widżecie → <em>Show YouTube Music (Sign-in / Search)</em>.<br /><br />
-      Projekt na GitHubie: <a href="https://github.com/marcinbuk/YTMusicTaskbar" target="_blank" rel="noopener">github.com/marcinbuk/YTMusicTaskbar</a>
+      <strong>YouTube Music tip (Pear Desktop):</strong><br />
+      If this is your first time using YouTube Music, sign in to your Google account in its window, then close the window with <strong>X</strong>. It will stay in the background and can start without an open window. To bring it back, right-click the widget and choose <em>Show YouTube Music (Sign-in / Search)</em>.<br /><br />
+      Find the project on GitHub: <a href="https://github.com/marcinbuk/YTMusicTaskbar" target="_blank" rel="noopener">github.com/marcinbuk/YTMusicTaskbar</a>
     </div>
   </div>
   <script>
@@ -116,10 +116,10 @@
       try {
         await navigator.clipboard.writeText(winPath);
         const btn = document.getElementById("copyBtn");
-        btn.textContent = "Skopiowano!";
-        setTimeout(() => { btn.textContent = "Kopiuj ścieżkę"; }, 2000);
+        btn.textContent = "Copied!";
+        setTimeout(() => { btn.textContent = "Copy path"; }, 2000);
       } catch {
-        prompt("Skopiuj ścieżkę (Ctrl+C):", winPath);
+        prompt("Copy this path (Ctrl+C):", winPath);
       }
     });
   </script>

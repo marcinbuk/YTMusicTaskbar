@@ -1,5 +1,5 @@
 # Kodi Media Center language file
-# Addon Name: Obraz w obrazie (PiP)
+# Addon Name: Picture-in-Picture (PiP)
 # Addon id: script.obrazwobrazie
 msgid ""
 msgstr ""

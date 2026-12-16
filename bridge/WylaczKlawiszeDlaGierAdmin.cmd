@@ -10,6 +10,6 @@ if errorlevel 1 (
 
 taskkill /IM YTMHotkeys.exe /F >nul 2>&1
 schtasks /Delete /TN "YTMusicHotkeysAdmin" /F >nul 2>&1
-echo Wylaczono pomocnika YTMHotkeys dla gier Administratora.
+echo YTMHotkeys helper disabled for administrator-level games.
 timeout /t 3 /nobreak >nul
 exit /b 0

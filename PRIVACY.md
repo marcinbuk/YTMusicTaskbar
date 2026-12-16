@@ -1,17 +1,25 @@
-# Polityka prywatności / Privacy Policy — YTMusicTaskbar & YTMusicTaskbar Bridge
+# Privacy Policy
 
-*Ostatnia aktualizacja / Last updated: 2026-12-16*
+**YTMusicTaskbar and YTMusicTaskbar Bridge**
+Last updated: 2026-12-16
 
-## 1. Zero telemetrii / Zero Telemetry
-Widżet **YTMusicTaskbar** oraz rozszerzenie przeglądarki **YTMusicTaskbar Bridge** działają lokalnie na Twoim komputerze (`127.0.0.1`). Nie zbieramy, nie śledzimy ani nie sprzedajemy żadnych danych osobowych, historii przeglądania, haseł ani danych logowania.
+## 1. No telemetry
 
-## 2. Zakres uprawnień rozszerzenia przeglądarki
-Rozszerzenie **YTMusicTaskbar Bridge** uruchamia się **wyłącznie** na 16 jawnie wskazanych domenach multimedialnych (YouTube, YouTube Music, Spotify, SoundCloud, Twitch, Kick, Netflix, Apple Music, Deezer, Tidal, Bandcamp, Pandora, Radio Addict, VK, Yandex Music) — **nie używa** szerokiego uprawnienia `<all_urls>` ani `*://*/*`. Komunikuje się wyłącznie z lokalnymi portami `127.0.0.1:8974` i `127.0.0.1:8975`.
+YTMusicTaskbar and its browser extension run on your computer. The widget and extension exchange playback data through localhost (`127.0.0.1`). This project does not collect, track, or sell personal data, browsing history, passwords, or sign-in credentials. It does not operate an account or analytics service.
 
-## 3. Opcjonalne połączenia sieciowe aplikacji desktopowej
-- **Automatyczne sprawdzanie aktualizacji (`AutoUpdate`):** raz na 12 godzin (lub ręcznie przez *Check for Updates*) aplikacja wykonuje publiczne żądanie `GET` do GitHub Releases (`api.github.com/repos/marcinbuk/YTMusicTaskbar/releases/latest`) i przed instalacją weryfikuje sumę kontrolną `SHA-256`. Można wyłączyć w `Settings.inc` (`AutoUpdate=Off`).
-- **Zgłaszanie błędów / wysyłanie logów (`Report Bug / Send Logs...`):** w pełni dobrowolne (uruchamiane wyłącznie na żądanie użytkownika). Skrypt automatycznie usuwa z logów nazwę użytkownika Windows (`C:\Users\<USER>`), klucz `TmdbApiKey` oraz tokeny/hasła, po czym otwiera podgląd zgłoszenia na GitHubie — żadne dane nie są wysyłane bez Twojego kliknięcia **Create / Submit**.
-- **Opcjonalne pobieranie dodatków Kodi:** pobierane bezpośrednio z oficjalnych repozytoriów GitHub (Elementum, Elementum Burst, TMDb Helper) wyłącznie po zaznaczeniu opcji Kodi w instalatorze.
+## 2. Browser extension permissions
 
-## 4. Kontakt
-Pytania dotyczące prywatności można zgłaszać w zakładce Issues: https://github.com/marcinbuk/YTMusicTaskbar/issues
+The YTMusicTaskbar Bridge extension runs only on the media sites listed in its manifest: YouTube, YouTube Music, Spotify, SoundCloud, Twitch, Kick, Netflix, Apple Music, Deezer, Tidal, Bandcamp, Pandora, Radio Addict, VK, and Yandex Music. The manifest lists the two Yandex Music domains separately. The extension does not request broad access such as `<all_urls>` or `*://*/*`.
+
+The extension reads playback information on those sites so the widget can show the current track or video and control playback, queues, and playlists. It uses `chrome.storage.local` for preferences. Its background service worker can fetch artwork thumbnails from the media platforms’ image CDNs; it resizes those images locally and passes them to the widget over localhost. It communicates with the desktop app on `127.0.0.1:8974` and `127.0.0.1:8975`. It does not send data to a YTMusicTaskbar analytics or backend service.
+
+## 3. Optional network connections
+
+- **Updates:** When automatic updates are enabled, the app checks GitHub Releases about every 12 hours, or when you request a manual check. It downloads release metadata from the public GitHub API and verifies the installer’s SHA-256 checksum before running it. Set `AutoUpdate=Off` in `Settings.inc` to disable automatic checks.
+- **Playback artwork:** When enabled, the widget uses album art or a supported video thumbnail from the active media source as your Windows wallpaper. Image data is handled locally by the widget and browser extension.
+- **Kodi add-ons:** If you choose the Kodi options in the installer, required packages are downloaded from their project or official Kodi repositories.
+- **Diagnostic reports:** Report Bug / Send Logs is optional and runs only when you start it. The tool removes the Windows user name, the `TmdbApiKey` value, the wallpaper folder path, and detected tokens or passwords from its diagnostic output. It saves a ZIP on your Desktop and opens a GitHub issue form. Nothing is submitted until you review the form and click **Create** or **Submit**.
+
+## 4. Questions
+
+For privacy questions, open an issue on [GitHub](https://github.com/marcinbuk/YTMusicTaskbar/issues).

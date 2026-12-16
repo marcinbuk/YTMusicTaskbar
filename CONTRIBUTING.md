@@ -1,0 +1,28 @@
+# Contributing
+
+Thanks for your interest in improving YTMusicTaskbar. Bug reports, thoughtful feature ideas, documentation fixes, and code contributions are welcome.
+
+## Before you start
+
+- For a bug, check the existing [issues](https://github.com/marcinbuk/YTMusicTaskbar/issues) first. Include the app version, Windows version, steps to reproduce, and what you expected to happen.
+- To suggest a feature, use the [feature request form](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=feature_request.yml) and describe who it helps and when.
+- For a larger code change, open an issue first so we can agree on the approach before you spend time on it.
+
+## Pull requests
+
+- Keep each change focused and explain the user-facing result in the pull request.
+- Include the steps you used to check the change. Never include personal settings, account details, or raw diagnostic logs.
+- Preserve existing user settings and data when changing installers or update behavior.
+- If you change a third-party component, document its source and license in the relevant notices file.
+
+## Project map
+
+- `skin/` — Rainmeter widget and taskbar interface
+- `bridge/` — local media bridge, updater, diagnostics, and desktop helpers
+- `extension/` — Chrome and Edge media bridge
+- `plugins/src/` — native Rainmeter plugin sources and build notes
+- `kodi/` — optional Kodi PiP integration
+- `installer/` — Windows installer and setup flow
+- `tools/` — repository maintenance scripts
+
+YTMusicTaskbar is distributed under the [MIT License](LICENSE). By contributing, you agree that your contribution can be released under the same license.

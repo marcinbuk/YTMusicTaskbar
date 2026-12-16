@@ -5,7 +5,7 @@ set "BRIDGE=%~dp0ytm_pear_bridge.vbs"
 set "YTMVBS=%~dp0ytm_daemon.vbs"
 set "RM=%ProgramFiles%\Rainmeter\Rainmeter.exe"
 
-echo [1/2] Sprawdzam usluge YouTube Music w tle i restartuje mostek...
+echo [1/2] Checking that YouTube Music is running in the background, then restarting the bridge...
 if exist "%YTMVBS%" (
   tasklist /FI "IMAGENAME eq YouTube Music.exe" 2>nul | find /I "YouTube Music.exe" >nul
   if errorlevel 1 (
@@ -18,7 +18,7 @@ timeout /t 1 /nobreak >nul
 start "" wscript.exe //B "%BRIDGE%"
 timeout /t 1 /nobreak >nul
 
-echo [2/2] Odswiezam / uruchamiam Rainmeter...
+echo [2/2] Refreshing or starting Rainmeter...
 if exist "%RM%" (
   tasklist /FI "IMAGENAME eq Rainmeter.exe" 2>nul | find /I "Rainmeter.exe" >nul
   if errorlevel 1 (
@@ -28,6 +28,6 @@ if exist "%RM%" (
   )
 )
 echo.
-echo GOTOWE! Widzet i mostek dzialaja poprawnie.
+echo DONE! The widget and bridge are running.
 timeout /t 2 /nobreak >nul
 exit /b 0

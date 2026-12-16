@@ -62,23 +62,37 @@ english.CompCore=Rainmeter taskbar widget, bridge and plugins (required)
 polish.CompDeps=Automatycznie doinstaluj brakujące wymagania przez winget (Rainmeter, Node.js, YouTube Music)
 english.CompDeps=Automatically install missing prerequisites via winget (Rainmeter, Node.js, YouTube Music)
 polish.CompPear=Skonfiguruj i spatchuj YouTube Music (Pear Desktop) do pracy w tle, playlist i shuffle
-english.CompPear=Configure and patch YouTube Music (Pear Desktop) for hidden mode, playlists and shuffle
+english.CompPear=Set up Pear Desktop for background playback, playlists, and shuffle
 polish.CompAutostart=Uruchamiaj mostek automatycznie wraz ze startem Windows
-english.CompAutostart=Start the background bridge automatically with Windows
+english.CompAutostart=Start the background bridge when Windows starts
 polish.CompKodi=Kodi + dodatek Obraz w obrazie (PiP) i integracja z paskiem zadań (doinstaluje Kodi jeśli brak)
 english.CompKodi=Kodi + Picture-in-Picture (PiP) addon and taskbar integration (installs Kodi if missing)
 polish.CompElementum=Elementum + Elementum Burst + TMDb Helper + player Elementum dla Kodi
 english.CompElementum=Elementum + Elementum Burst + TMDb Helper + Elementum player for Kodi
 polish.CompHotkeys=Skróty Page Up / Page Down także w grach uruchamianych jako Administrator (wymaga UAC)
-english.CompHotkeys=Page Up / Page Down hotkeys inside Administrator / anti-cheat games (prompts UAC)
+english.CompHotkeys=Enable Page Up / Page Down media keys in games running as administrator (requires UAC)
 polish.StatusConfig=Konfigurowanie wymagań, tapety, Pear Desktop, mostka i uruchamianie widżetu Rainmeter...
-english.StatusConfig=Configuring prerequisites, wallpaper, Pear Desktop, bridge and launching Rainmeter widget...
+english.StatusConfig=Setting up prerequisites, cover-art wallpaper, Pear Desktop, the bridge, and Rainmeter...
 polish.RunExtSetup=Otwórz instrukcję dodania rozszerzenia przeglądarki (YouTube, Spotify, Twitch, Kick, PiP)
-english.RunExtSetup=Open browser extension setup (YouTube, Spotify, Twitch, Kick, PiP)
+english.RunExtSetup=Set up the YTMusicTaskbar browser extension (optional)
 polish.RunExtStore=Zainstaluj rozszerzenie YTMusicTaskbar Bridge ze sklepu przeglądarki
-english.RunExtStore=Install YTMusicTaskbar Bridge browser extension from the store
+english.RunExtStore=Get YTMusicTaskbar Bridge from your browser’s extension store
 polish.RunSettings=Otwórz plik ustawień widżetu (Settings.inc)
 english.RunSettings=Open widget settings file (Settings.inc)
+polish.StartRefresh=Odśwież mostek i widżet
+english.StartRefresh=Refresh bridge and widget
+polish.StartUpdates=Sprawdź aktualizacje
+english.StartUpdates=Check for updates
+polish.StartReport=Zgłoś błąd (Wyślij logi)
+english.StartReport=Report a bug (send logs)
+polish.StartKodi=Zainstaluj lub napraw Kodi + PiP + Elementum
+english.StartKodi=Install or repair Kodi + PiP + Elementum
+polish.StartWidgetSettings=Ustawienia widżetu (Settings.inc)
+english.StartWidgetSettings=Widget settings (Settings.inc)
+polish.StartExtension=Rozszerzenie przeglądarki
+english.StartExtension=Browser extension setup
+polish.StartUninstall=Odinstaluj YTMusicTaskbar
+english.StartUninstall=Uninstall YTMusicTaskbar
 polish.WallPageTitle=Tapeta z okładek i miniatur
 english.WallPageTitle=Cover & Thumbnail Desktop Wallpaper
 polish.WallPageDesc=Wybierz, jak ma wyglądać tapeta pulpitu Windows podczas słuchania muzyki oraz oglądania filmów i streamów.
@@ -152,13 +166,13 @@ Source: "..\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\{#MyAppName}\Odśwież mostek i widżet"; Filename: "{userappdata}\Rainmeter\OdswiezMostek.cmd"; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\Sprawdź aktualizacje"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\Zgłoś błąd (Wyślij logi)"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\Zainstaluj lub napraw Kodi + PiP + Elementum"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\Ustawienia widżetu (Settings.inc)"; Filename: "notepad.exe"; Parameters: """{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc"""
-Name: "{userprograms}\{#MyAppName}\Rozszerzenie przeglądarki"; Filename: "{app}\extension_setup.html"; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\Odinstaluj {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{userprograms}\{#MyAppName}\{cm:StartRefresh}"; Filename: "{userappdata}\Rainmeter\OdswiezMostek.cmd"; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartUpdates}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartReport}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartKodi}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartWidgetSettings}"; Filename: "notepad.exe"; Parameters: """{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc"""
+Name: "{userprograms}\{#MyAppName}\{cm:StartExtension}"; Filename: "{app}\extension_setup.html"; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartUninstall}"; Filename: "{uninstallexe}"
 
 [Run]
 ; Main post-install setup (winget deps, wallpaper mode, WebNowPlaying.dll check, Pear patch, autostart, Kodi, launch Rainmeter + widget)

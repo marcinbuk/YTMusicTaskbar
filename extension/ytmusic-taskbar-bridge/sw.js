@@ -565,6 +565,9 @@
       case "ytmLiked":
         likedOnMsg(port.name, msg.items, msg.site);
         break;
+      case "ytmSearchRes":
+        searchOnMsg(port.name, msg.seq, msg.items, msg.err, msg.label || msg.site);
+        break;
       case "pipState":
         qOnPipState(port.name, !!msg.active);
         break;
@@ -775,6 +778,7 @@
   let qCurSite = "";
   let plSite = "";
   let qPendingExtPlay = "";
+  let searchItems = [];
 
   const qPortTabs = new Map();
   const PIP_SITES = new Set([
@@ -1132,6 +1136,28 @@
     }
   }
 
+  function searchOnMsg(portId, seq, items, err, label) {
+    if (!qw || qw.readyState !== WebSocket.OPEN) return;
+    if (err || !Array.isArray(items)) {
+      try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
+      return;
+    }
+    searchItems = items;
+    const lbl = cleanCell(label || players.get(portId)?.name || qCurSite || "");
+    const header = `SEARCHRES ${seq} NEW${lbl ? " " + lbl : ""}`;
+    const body = searchItems
+      .map((it, i) => {
+        const idx = typeof it.idx === "number" ? it.idx : i;
+        const h = it.cover && it.cover.startsWith("http") ? qHash(it.cover) : "";
+        return `${idx}\t${it.sel ? 1 : 0}\t${cleanCell(it.dur)}\t${cleanCell(it.title)}\t${cleanCell(it.artist)}\t${h}`;
+      })
+      .join("\n");
+    try {
+      qw.send(body ? `${header}\n${body}` : `${header}\n`);
+      if (searchItems.length > 0) qEnqueueCovers(searchItems, true, 0);
+    } catch {}
+  }
+
   function qReqAll() {
     const e = qPickEntry();
     if (e?.site) qSendSite(e.site);
@@ -1323,6 +1349,33 @@
               try { p.postMessage({ event: "playPlaylist", pid }); } catch {}
             }
           }
+        } else if (cmd.startsWith("SEARCH ")) {
+          const m = cmd.match(/^SEARCH\s+(\d+)\s+(.+)$/);
+          if (m) {
+            const seq = parseInt(m[1], 10);
+            const query = m[2].trim();
+            const p = qPickPort();
+            if (p && query) {
+              try { p.postMessage({ event: "search", seq, query }); } catch {
+                try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
+              }
+            } else {
+              try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
+            }
+          }
+        } else if (cmd.startsWith("SEARCHPLAY ")) {
+          const m = cmd.match(/^SEARCHPLAY\s+(\d+)\s+(\d+)$/);
+          if (m) {
+            const p = qPickPort();
+            if (p) {
+              try { p.postMessage({ event: "searchPlay", seq: parseInt(m[1], 10), idx: parseInt(m[2], 10) }); } catch {}
+            }
+          }
+        } else if (cmd.startsWith("VIEWX ")) {
+          const parts = cmd.slice(6).trim().split(/\s+/);
+          const mode = parseInt(parts[0], 10);
+          const off = parseInt(parts[1], 10);
+          if (mode === 3 && !isNaN(off) && off >= 0) qEnqueueCovers(searchItems, true, off);
         } else if (cmd === "TOGGLEPIP") {
           qHandleTogglePip();
         }

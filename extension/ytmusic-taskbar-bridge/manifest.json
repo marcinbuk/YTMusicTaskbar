@@ -2,8 +2,8 @@
   "manifest_version": 3,
   "name": "YTMusicTaskbar Bridge",
   "short_name": "YTMTaskbar",
-  "version": "1.0.0",
-  "description": "Connects browser media players (YouTube, Spotify, Twitch, Kick, SoundCloud) to the YTMusicTaskbar Windows widget with queues & PiP.",
+  "version": "1.0.1",
+  "description": "Connects browser media players to the YTMusicTaskbar Windows desktop widget with live queues, playlists, search & PiP.",
   "minimum_chrome_version": "109",
   "icons": {
     "16": "icons/icon-16.png",

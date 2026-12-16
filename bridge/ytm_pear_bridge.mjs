@@ -1,5 +1,5 @@
 // Background bridge connecting YouTube Music Desktop (Pear Desktop) to the Rainmeter taskbar widget
-// Serves WebNowPlaying (port 8974, rev 3) and YTMQueue21 (port 8976: queue, playlists, controls, covers)
+// Serves WebNowPlaying (port 8974, rev 3) and YTMQueue22 (port 8976: queue, playlists, controls, covers)
 // Kodi (JSON-RPC 127.0.0.1:9090) appears as a secondary player; music and Kodi auto-pause each other.
 import net from "node:net";
 import http from "node:http";

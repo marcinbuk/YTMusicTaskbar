@@ -1,43 +1,54 @@
 # YTMusicTaskbar
 
-Kompaktowy widżet paska zadań Windows 10/11 dla **YouTube Music** oraz odtwarzaczy w przeglądarce (**YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix** i inne) — z pełną kolejką, playlistami, polubionymi, kontekstową wyszukiwarką, dynamiczną tapetą z okładki, **Studiem Tapet z Watchlisty**, trybem Obraz w obrazie (PiP), automatycznymi aktualizacjami oraz opcjonalną integracją z **Kodi / Elementum**.
+Kompaktowy widżet paska zadań Windows 10/11 dla **YouTube Music** oraz odtwarzaczy w przeglądarce (**YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix** i inne) — z pełną kolejką, playlistami, polubionymi, kontekstową wyszukiwarką, tapetą z okładki piosenki albo miniatury filmu, trybem Obraz w obrazie (PiP), automatycznymi aktualizacjami oraz opcjonalną integracją z **Kodi / Elementum**.
 
 ## Instalacja (1 plik)
 
 1. Pobierz najnowszy instalator **`YTMusicTaskbar-Setup.exe`** z zakładki [**Releases**](https://github.com/marcinbuk/YTMusicTaskbar/releases).
-2. Uruchom pobrany plik, wybierz ustawienia tapet (oraz opcjonalnie **Kodi + PiP + Elementum**) i kliknij **Zainstaluj**.
+2. Uruchom pobrany plik, wybierz styl tapety (oraz opcjonalnie **Kodi + PiP + Elementum**) i kliknij **Zainstaluj**.
 
 Instalator zrobi wszystko automatycznie w jednej spójnej wersji komponentów:
 - doinstaluje brakujące programy (Rainmeter x64, Node.js, YouTube Music),
 - zainstaluje widżet, wszystkie własne wtyczki DLL (x64) oraz wymaganą wtyczkę **`WebNowPlaying.dll` (x64)** ([keifufu/WebNowPlaying-Rainmeter](https://github.com/keifufu/WebNowPlaying-Rainmeter), MIT — dopasowaną do 64-bitowego Rainmetera),
-- skonfiguruje YouTube Music do pracy w tle, włączy autostart oraz zainstaluje **Studio Tapet**,
-- po zaznaczeniu opcji **Kodi** doinstaluje Kodi (jeśli brak), dodatek **Obraz w obrazie (PiP)**, włączy JSON-RPC TCP (`9090`) i opcjonalnie zainstaluje **Elementum + Elementum Burst + TMDb Helper + player Elementum**,
+- skonfiguruje YouTube Music do pracy w tle i włączy autostart,
+- po zaznaczeniu opcji **Kodi** doinstaluje Kodi (jeśli brak) i dodatek **Obraz w obrazie (PiP)**, włączy w Kodi sterowanie z tego komputera (port `9090`) i dodatki z nieznanych źródeł, a opcjonalnie zainstaluje **Elementum + Elementum Burst + TMDb Helper + player Elementum**,
 - od razu uruchomi widżet na pasku zadań.
 
 > **Pierwsze uruchomienie YouTube Music:** jeśli nie byłeś wcześniej zalogowany w aplikacji YouTube Music, po instalacji otworzy się okno logowania. Zaloguj się na swoje konto Google i zamknij okno przyciskiem **X** — od tego momentu aplikacja będzie działać w tle.
 
 ## Automatyczne aktualizacje
 
-Skórka, mostek, wtyczki DLL, Studio Tapet i dodatek Kodi są wydawane razem jako jedna zsynchronizowana paczka (`version.json`).
-- Aplikacja automatycznie sprawdza nowe wydania w GitHub Releases, **weryfikuje sumę kontrolną SHA-256** instalatora i aktualizuje wszystkie składniki naraz bez utraty Twojego `Settings.inc` (nie przerywa grającej muzyki ani filmu).
+Skórka, mostek, wtyczki DLL i dodatek Kodi są wydawane razem jako jedna zsynchronizowana paczka (`version.json`).
+- Aplikacja automatycznie sprawdza nowe wydania w GitHub Releases, **weryfikuje sumę kontrolną SHA-256** instalatora i aktualizuje wszystkie składniki naraz bez utraty Twoich plików `Settings.inc` i `Local.inc` (nie przerywa grającej muzyki ani filmu).
 - Tryb aktualizacji możesz zmienić w `Settings.inc` (`AutoUpdate=Auto` / `Prompt` / `Off`) lub sprawdzić ręcznie przez **PPM na widżet → Check for Updates**.
 
-## Tapety z okładek i Studio Tapet (Watchlista IMDb / Filmy / Gry)
+## Tapeta z okładki lub miniatury
 
-Widżet automatycznie zmienia tapetę pulpitu Windows:
-- **Gdy gra muzyka:** wyświetla okładkę aktualnego utworu (domyślnie tryb **Ambient** — rozmyte tło dopasowane do kolorów okładki + ostra okładka na środku; dostępne też `Center`, `Fill`, `Off`).
-- **Gdy muzyka jest zatrzymana / na starcie Windows:** wyświetla losową tapetę z Twojego folderu tapet rezerwowych (domyślnie co 30 min) albo wraca do zwykłej tapety Windows, jeśli folder jest pusty.
+Gdy gra muzyka, widżet ustawia na pulpicie okładkę piosenki, a gdy oglądasz film albo stream, jego miniaturę. Po zapauzowaniu wraca Twoja tapeta Windows, zapamiętana przy pierwszym uruchomieniu widżetu. Filmy i streamy z przeglądarki wymagają [rozszerzenia](#rozszerzenie-przeglądarki-youtube-spotify-twitch-kick-pip).
 
-Kliknij **prawym przyciskiem myszy na widżet**, aby szybko zmienić ustawienia:
-- **Cover Art Wallpaper: On / Off** — włącz / wyłącz tapetę z okładki,
-- **Next Fallback Wallpaper** — kolejna losowa tapeta z folderu,
-- **Choose Fallback Wallpaper Folder...** — wybór własnego folderu z tapetami,
-- **Watchlist Wallpapers Studio** — otwiera lokalne **Studio Tapet** (bez kluczy API): wgraj `watchlist.csv` z IMDb albo wpisz dowolny film, serial lub grę, wybieraj tapety Full HD / 4K z 13 źródeł i połącz folder z widżetem jednym kliknięciem.
+Styl wybierasz w instalatorze, a później w `Settings.inc` (`WallpaperMode`):
+- `Ambient` — rozmyte tło w kolorach okładki i ostra okładka na środku (domyślnie),
+- `Center` — sama okładka na ciemnym tle,
+- `Fill` — okładka na cały ekran,
+- `Off` — tapeta z okładki wyłączona.
 
-## Kodi + Obraz w obrazie (PiP) + Elementum
+Żeby szybko ją włączyć lub wyłączyć, kliknij **prawym przyciskiem myszy na widżet → Cover Art Wallpaper: On / Off**.
 
-- Podczas instalacji zaznacz **Kodi + Obraz w obrazie (PiP)** (oraz opcjonalnie podkomponent **Elementum + Elementum Burst + TMDb Helper**).
-- Możesz też uruchomić instalację lub naprawę pakietu Kodi w dowolnym momencie ze skrótu w Menu Start: **YTMusicTaskbar → Zainstaluj lub napraw Kodi + PiP + Elementum**.
+## Kodi i obraz w obrazie (PiP)
+
+Dodatek **Picture-in-Picture (PiP)** zmienia okno Kodi w małe okienko z samym filmem. Zostaje ono nad innymi programami, więc możesz oglądać i robić w tym czasie coś innego. Działa w Kodi na Windows.
+
+**Włączanie:** naciśnij **Ctrl+Alt+P** (na polskiej klawiaturze też prawy Alt+P) albo kliknij przycisk PiP na widżecie. Tak samo wracasz do zwykłego okna Kodi.
+
+- Po najechaniu myszą pojawiają się przyciski: pauza, 10 sekund do tyłu i do przodu, wyciszenie i pasek postępu, a w serialach także następny odcinek.
+- Przeciągnij obraz, żeby przesunąć okienko, albo krawędź lub róg, żeby zmienić jego rozmiar.
+- W menu widżetu (PPM) masz **Kodi: Continue Watching / Search (PiP)** z listą zaczętych filmów i seriali oraz **Kodi: Search Elementum (PiP)**, czyli wyszukiwarkę. To, co stamtąd włączysz, od razu gra w okienku.
+
+**Instalacja razem z widżetem:** zaznacz w instalatorze **Kodi + dodatek Obraz w obrazie (PiP)**, a jeśli chcesz też wyszukiwarkę, **Elementum + Elementum Burst + TMDb Helper**. Możesz to zrobić także później z Menu Start: **YTMusicTaskbar → Zainstaluj lub napraw Kodi + PiP + Elementum**.
+
+**Sam dodatek, bez widżetu:** pobierz plik `script.obrazwobrazie-….zip` z zakładki [**Releases**](https://github.com/marcinbuk/YTMusicTaskbar/releases) i w Kodi wybierz **Dodatki → Zainstaluj z pliku zip** (Kodi poprosi o zgodę na **Nieznane źródła**). Potem uruchom Kodi ponownie.
+
+Róg ekranu, rozmiar okienka i skrót zmienisz w Kodi: **Dodatki → Moje dodatki → Programy → Picture-in-Picture (PiP) → Konfiguruj**.
 
 ## Rozszerzenie przeglądarki (YouTube, Spotify, Twitch, Kick, PiP)
 
@@ -58,6 +69,7 @@ Jeśli coś nie działa poprawnie, kliknij **PPM na widżet → Report Bug / Sen
 ## Ustawienia i odinstalowanie
 
 - **Ustawienia widżetu:** PPM na widżet → **Widget Settings** (po zapisaniu wybierz **Fit to Taskbar**).
+- **Własne zmiany w skórce:** wpisz je w pliku `Local.inc` obok `Settings.inc`. Wczytuje się jako ostatni i aktualizacje go nie nadpisują.
 - **Odinstalowanie:** Windows **Ustawienia → Aplikacje → Zainstalowane aplikacje → YTMusicTaskbar → Odinstaluj**.
 
 ## Prywatność i licencja

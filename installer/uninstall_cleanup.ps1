@@ -44,7 +44,7 @@ if (-not $DryRun) {
     Get-Process -Name "YouTube Music", "Pear Desktop" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
     try {
         Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
-            Where-Object { $_.CommandLine -like "*ytm_pear_bridge.mjs*" -or $_.CommandLine -like "*wallpapers\server.mjs*" } |
+            Where-Object { $_.CommandLine -like "*ytm_pear_bridge.mjs*" } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     } catch {}
     Start-Sleep -Milliseconds 800

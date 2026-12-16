@@ -7,7 +7,7 @@ All custom Rainmeter plugins in `plugins/` are 64-bit (`x86_64`) native Windows 
 | Binary | Source File | Purpose |
 |---|---|---|
 | `plugins/YTMQueue22.dll` | `YTMQueue22.c` | Queue, playlists, liked songs, multi-service search, history & Kodi popup WebSocket bridge (`127.0.0.1:8975` / `8976`) |
-| `plugins/YTMWall7.dll` | `YTMWall.c` | Dynamic album-art desktop wallpaper (`Ambient` / `Center` / `Fill`) & idle fallback wallpaper slideshow |
+| `plugins/YTMWall7.dll` | `YTMWall.c` | Desktop wallpaper from the current song cover or video thumbnail (`Ambient` / `Center` / `Fill`); restores the regular wallpaper when paused |
 | `plugins/TaskbarTop6.dll` | `TaskbarTop2.c` | Keeps taskbar widget positioned cleanly above Windows 11 taskbar, hides during fullscreen games/videos |
 | `plugins/YTMKeySkip.dll` | `YTMKeySkip.c` | Global Previous/Next track hotkeys (`PGUP`/`PGDN`) |
 | `bridge/YTMHotkeys.exe` | `YTMHotkeys.c` | Optional elevated-privilege hotkey helper for Administrator / anti-cheat games |

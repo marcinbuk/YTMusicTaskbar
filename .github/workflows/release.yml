@@ -37,8 +37,6 @@ jobs:
             "bridge/ytm_pear_bridge.mjs",
             "bridge/ytm_extras.mjs",
             "bridge/patch_pear_asar.mjs",
-            "wallpapers/sources.mjs",
-            "wallpapers/server.mjs",
             "extension/ytmusic-taskbar-bridge/sw.js",
             "extension/ytmusic-taskbar-bridge/content.js",
             "extension/ytmusic-taskbar-bridge/injected.js",
@@ -63,7 +61,7 @@ jobs:
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Building version: $v"
 
-      - name: Build extension ZIP and Inno Setup installer (.exe)
+      - name: Build extension ZIP, Kodi add-on ZIP and Inno Setup installer (.exe)
         shell: powershell
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -96,4 +94,5 @@ jobs:
           files: |
             dist/YTMusicTaskbar-Setup-v*.exe
             dist/YTMusicTaskbar-Bridge-v*.zip
+            dist/script.obrazwobrazie-*.zip
             dist/SHA256SUMS.txt

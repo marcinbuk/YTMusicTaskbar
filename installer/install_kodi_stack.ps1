@@ -213,11 +213,12 @@ if ($InstallPiP) {
         Write-KLog "script.obrazwobrazie payload not found at $srcAddon" "WARN"
     }
 
-    # Enable Kodi JSON-RPC TCP (127.0.0.1:9090) & Unknown Sources so PiP + taskbar controls work immediately
+    # Enable Kodi JSON-RPC TCP (127.0.0.1:9090) & Unknown Sources so PiP + taskbar controls work immediately.
+    # services.esallinterfaces is left alone on purpose: it would open this password-less port to the whole
+    # local network, and the bridge only ever connects to 127.0.0.1.
     Ensure-GuiSetting -GuiPath (Join-Path $userDataDir "guisettings.xml") -Settings @{
-        "services.esenabled"       = "true"
-        "services.esallinterfaces" = "true"
-        "addons.unknownsources"    = "true"
+        "services.esenabled"    = "true"
+        "addons.unknownsources" = "true"
     }
 }
 

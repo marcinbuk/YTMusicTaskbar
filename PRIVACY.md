@@ -10,8 +10,7 @@ Rozszerzenie **YTMusicTaskbar Bridge** uruchamia się **wyłącznie** na 16 jawn
 
 ## 3. Opcjonalne połączenia sieciowe aplikacji desktopowej
 - **Automatyczne sprawdzanie aktualizacji (`AutoUpdate`):** raz na 12 godzin (lub ręcznie przez *Check for Updates*) aplikacja wykonuje publiczne żądanie `GET` do GitHub Releases (`api.github.com/repos/marcinbuk/YTMusicTaskbar/releases/latest`) i przed instalacją weryfikuje sumę kontrolną `SHA-256`. Można wyłączyć w `Settings.inc` (`AutoUpdate=Off`).
-- **Studio Tapet:** pobiera obrazy z publicznych źródeł wyłącznie wtedy, gdy ręcznie wyszukujesz tapety dla wybranego tytułu.
-- **Zgłaszanie błędów / wysyłanie logów (`Report Bug / Send Logs...`):** w pełni dobrowolne (uruchamiane wyłącznie na żądanie użytkownika). Skrypt automatycznie usuwa z logów nazwę użytkownika Windows (`C:\Users\<USER>`), klucz `TmdbApiKey`, ścieżkę folderu tapet oraz tokeny/hasła, po czym otwiera podgląd zgłoszenia na GitHubie — żadne dane nie są wysyłane bez Twojego kliknięcia **Create / Submit**.
+- **Zgłaszanie błędów / wysyłanie logów (`Report Bug / Send Logs...`):** w pełni dobrowolne (uruchamiane wyłącznie na żądanie użytkownika). Skrypt automatycznie usuwa z logów nazwę użytkownika Windows (`C:\Users\<USER>`), klucz `TmdbApiKey` oraz tokeny/hasła, po czym otwiera podgląd zgłoszenia na GitHubie — żadne dane nie są wysyłane bez Twojego kliknięcia **Create / Submit**.
 - **Opcjonalne pobieranie dodatków Kodi:** pobierane bezpośrednio z oficjalnych repozytoriów GitHub (Elementum, Elementum Burst, TMDb Helper) wyłącznie po zaznaczeniu opcji Kodi w instalatorze.
 
 ## 4. Kontakt

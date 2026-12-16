@@ -1,8 +1,12 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Verifies or synchronizes 1-to-1 parity between the GitHub repository and the local
-    Windows live installation (preserving private Settings.inc values: TmdbApiKey & MovieWallFolder).
+    Verifies or synchronizes parity between the GitHub repository and the local Windows
+    live installation.
+
+    Private files of the live installation are never compared or copied in either direction:
+      - @Resources\Settings.inc  (personal settings, TMDb key)
+      - @Resources\Local.inc and @Resources\Local\  (personal additions to the skin)
 #>
 param(
     [ValidateSet("Check", "DeployToLive", "PullFromLive")]
@@ -13,7 +17,6 @@ param(
 $ErrorActionPreference = "Stop"
 $liveSkin = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Rainmeter\Skins\YTMusicTaskbar"
 $liveRm   = "$env:APPDATA\Rainmeter"
-$liveWall = "$env:LOCALAPPDATA\YTMusicTaskbar\wallpapers"
 
 $skinFiles = @(
     "YTMusicTaskbar.ini",
@@ -46,13 +49,11 @@ $bridgeFiles = @(
 )
 
 $pluginFiles = @("TaskbarTop6.dll", "YTMKeySkip.dll", "YTMQueue22.dll", "YTMSeek.dll", "YTMWall7.dll")
-$wallFiles   = @("index.html", "server.mjs", "set_slideshow.ps1", "sources.mjs")
 
 $pairs = @()
 foreach ($f in $skinFiles)   { $pairs += @{ Repo = "$RepoRoot\skin\$f";       Live = "$liveSkin\$f";        Label = "skin\$f" } }
 foreach ($f in $bridgeFiles) { $pairs += @{ Repo = "$RepoRoot\bridge\$f";     Live = "$liveRm\$f";          Label = "bridge\$f" } }
 foreach ($f in $pluginFiles) { $pairs += @{ Repo = "$RepoRoot\plugins\$f";    Live = "$liveRm\Plugins\$f";  Label = "plugins\$f" } }
-foreach ($f in $wallFiles)   { $pairs += @{ Repo = "$RepoRoot\wallpapers\$f"; Live = "$liveWall\$f";        Label = "wallpapers\$f" } }
 $pairs += @{ Repo = "$RepoRoot\version.json"; Live = "$liveRm\version.json"; Label = "version.json" }
 
 $diffs = 0
@@ -83,7 +84,7 @@ foreach ($p in $pairs) {
 }
 
 if ($diffs -eq 0) {
-    Write-Host "1-TO-1 PARITY OK ($($pairs.Count) files identical between repo and live installation)!"
+    Write-Host "PARITY OK ($($pairs.Count) public files identical between repo and live installation)!"
 } else {
     Write-Host "Found $diffs differing/missing files."
     exit 1

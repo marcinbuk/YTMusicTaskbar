@@ -2,7 +2,7 @@
 ; YTMusicTaskbar — One-File Windows Installer (Inno Setup 6)
 ; =============================================================================
 ; Compiles all components (Rainmeter skin, Node.js bridge, custom DLL plugins,
-; WebNowPlaying.dll, Pear Desktop ASAR patcher, Watchlist Wallpapers Studio,
+; WebNowPlaying.dll, Pear Desktop ASAR patcher, auto-updater, bug log reporter,
 ; Chrome/Edge extension, and optional Kodi/Elementum PiP addon) into a single
 ; self-contained Setup.exe.
 ;
@@ -11,7 +11,7 @@
 ; =============================================================================
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.3.0"
+  #define MyAppVersion "2.3.1"
 #endif
 
 ; Once published on Chrome Web Store or Microsoft Edge Add-ons, paste the store URL here
@@ -57,8 +57,8 @@ Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-polish.CompCore=Widżet paska zadań Rainmeter, mostek, wtyczki i Studio Tapet (wymagane)
-english.CompCore=Rainmeter taskbar widget, bridge, plugins and Wallpapers Studio (required)
+polish.CompCore=Widżet paska zadań Rainmeter, mostek i wtyczki (wymagane)
+english.CompCore=Rainmeter taskbar widget, bridge and plugins (required)
 polish.CompDeps=Automatycznie doinstaluj brakujące wymagania przez winget (Rainmeter, Node.js, YouTube Music)
 english.CompDeps=Automatically install missing prerequisites via winget (Rainmeter, Node.js, YouTube Music)
 polish.CompPear=Skonfiguruj i spatchuj YouTube Music (Pear Desktop) do pracy w tle, playlist i shuffle
@@ -71,54 +71,56 @@ polish.CompElementum=Elementum + Elementum Burst + TMDb Helper + player Elementu
 english.CompElementum=Elementum + Elementum Burst + TMDb Helper + Elementum player for Kodi
 polish.CompHotkeys=Skróty Page Up / Page Down także w grach uruchamianych jako Administrator (wymaga UAC)
 english.CompHotkeys=Page Up / Page Down hotkeys inside Administrator / anti-cheat games (prompts UAC)
-polish.StatusConfig=Konfigurowanie wymagań, tapet, Pear Desktop, mostka i uruchamianie widżetu Rainmeter...
-english.StatusConfig=Configuring prerequisites, wallpapers, Pear Desktop, bridge and launching Rainmeter widget...
+polish.StatusConfig=Konfigurowanie wymagań, tapety, Pear Desktop, mostka i uruchamianie widżetu Rainmeter...
+english.StatusConfig=Configuring prerequisites, wallpaper, Pear Desktop, bridge and launching Rainmeter widget...
 polish.RunExtSetup=Otwórz instrukcję dodania rozszerzenia przeglądarki (YouTube, Spotify, Twitch, Kick, PiP)
 english.RunExtSetup=Open browser extension setup (YouTube, Spotify, Twitch, Kick, PiP)
 polish.RunExtStore=Zainstaluj rozszerzenie YTMusicTaskbar Bridge ze sklepu przeglądarki
 english.RunExtStore=Install YTMusicTaskbar Bridge browser extension from the store
-polish.RunWallStudio=Otwórz Studio Tapet (wyszukaj tapety z filmów, seriali, gier lub watchlisty IMDb)
-english.RunWallStudio=Open Wallpapers Studio (find HD/4K wallpapers from movies, TV, games or IMDb watchlist)
 polish.RunSettings=Otwórz plik ustawień widżetu (Settings.inc)
 english.RunSettings=Open widget settings file (Settings.inc)
-polish.WallPageTitle=Ustawienia tapet pulpitu
-english.WallPageTitle=Desktop Wallpaper Settings
-polish.WallPageDesc=Skonfiguruj tapety z okładek utworów oraz folder tapet wyświetlanych, gdy muzyka jest zatrzymana.
-english.WallPageDesc=Configure live cover-art wallpapers and the fallback wallpaper folder shown while music is paused.
-polish.WallModeLbl=Tapeta z okładki podczas odtwarzania muzyki:
-english.WallModeLbl=Cover art wallpaper while playing music:
-polish.WallModeAmbient=Ambient — rozmyte tło + okładka na środku (zalecane)
-english.WallModeAmbient=Ambient — blurred ambient backdrop + cover art in center (recommended)
-polish.WallModeCenter=Center — czysta okładka na ciemnym tle
-english.WallModeCenter=Center — clean uncropped cover art on dark background
-polish.WallModeFill=Fill — okładka wypełnia cały ekran
-english.WallModeFill=Fill — cover art fills the entire screen
+polish.WallPageTitle=Tapeta z okładek i miniatur
+english.WallPageTitle=Cover & Thumbnail Desktop Wallpaper
+polish.WallPageDesc=Wybierz, jak ma wyglądać tapeta pulpitu Windows podczas słuchania muzyki oraz oglądania filmów i streamów.
+english.WallPageDesc=Choose how the Windows desktop wallpaper behaves while playing music, videos, or live streams.
+polish.WallModeLbl=Styl tapety podczas odtwarzania (okładki piosenek, miniatury YouTube / Kodi / Netflix / Twitch / Kick):
+english.WallModeLbl=Desktop wallpaper style while playing (song covers, YouTube / Kodi / Netflix / Twitch / Kick thumbnails):
+polish.WallModeAmbient=Ambient — rozmyte tło dopasowane do kolorów + okładka / miniatura na środku (zalecane)
+english.WallModeAmbient=Ambient — blurred ambient backdrop + crisp cover / thumbnail in center (recommended)
+polish.WallModeCenter=Center — czysta okładka / miniatura na ciemnym tle
+english.WallModeCenter=Center — clean uncropped cover / thumbnail on dark background
+polish.WallModeFill=Fill — okładka / miniatura wypełnia cały ekran
+english.WallModeFill=Fill — cover / thumbnail fills the entire screen
 polish.WallModeOff=Off — wyłączone (zostawia standardową tapetę Windows)
 english.WallModeOff=Off — disabled (keeps your regular Windows wallpaper)
-polish.WallFolderLbl=Folder tapet rezerwowych (pauza / start Windows — zostaw puste, aby wyłączyć):
-english.WallFolderLbl=Fallback wallpapers folder (when paused / on startup — leave blank to disable):
-polish.WallBrowseBtn=Przeglądaj...
-english.WallBrowseBtn=Browse...
-polish.WallBrowsePrompt=Wybierz folder z tapetami rezerwowymi dla YTMusicTaskbar:
-english.WallBrowsePrompt=Choose fallback wallpapers folder for YTMusicTaskbar:
-polish.WallMinLbl=Automatyczna zmiana tapety rezerwowej co (minuty, 0 = tylko na pauzie/starcie):
-english.WallMinLbl=Rotate fallback wallpaper every (minutes, 0 = only on pause/startup):
-polish.WallHint=Wskazówka: po instalacji możesz kliknąć PPM na widżet → „Watchlist Wallpapers Studio”, aby jednym kliknięciem zebrać tapety Full HD / 4K ze swojej watchlisty IMDb albo z dowolnych filmów, seriali i gier.
-english.WallHint=Tip: after installation, right-click the widget → "Watchlist Wallpapers Studio" to build your wallpaper folder from an IMDb watchlist CSV or any movie, TV series, or game.
+polish.WallHint=Po zatrzymaniu lub zapauzowaniu odtwarzania automatycznie wraca Twoja zwykła tapeta Windows. W każdej chwili możesz szybko włączyć lub wyłączyć tapetę z okładki klikając PPM na widżet → „Cover Art Wallpaper: On / Off”.
+english.WallHint=When playback pauses or stops, your regular Windows wallpaper is automatically restored. You can toggle it anytime via right-click on the widget → "Cover Art Wallpaper: On / Off".
 
 [Components]
 Name: "core"; Description: "{cm:CompCore}"; Types: full compact custom; Flags: fixed
 Name: "deps"; Description: "{cm:CompDeps}"; Types: full compact
 Name: "pear"; Description: "{cm:CompPear}"; Types: full compact
 Name: "autostart"; Description: "{cm:CompAutostart}"; Types: full compact
-Name: "kodi"; Description: "{cm:CompKodi}"; Types: full
+; checkablealone: the PiP add-on can be installed without Elementum
+Name: "kodi"; Description: "{cm:CompKodi}"; Types: full; Flags: checkablealone
 Name: "kodi\elementum"; Description: "{cm:CompElementum}"; Types: full
 Name: "adminhotkeys"; Description: "{cm:CompHotkeys}"; Types: custom
 
+[InstallDelete]
+; Upgrades from v2.2.0 / v2.3.0: remove the program files of the discontinued Wallpapers Studio.
+; Anything the user created there (watchlist.csv, cache, downloaded images) is left alone.
+Type: files; Name: "{app}\wallpapers\index.html"
+Type: files; Name: "{app}\wallpapers\server.mjs"
+Type: files; Name: "{app}\wallpapers\set_slideshow.ps1"
+Type: files; Name: "{app}\wallpapers\sources.mjs"
+Type: dirifempty; Name: "{app}\wallpapers"
+Type: files; Name: "{userprograms}\{#MyAppName}\Studio Tapet (Tapety z Watchlisty).lnk"
+
 [Files]
-; Rainmeter skin (preserve existing Settings.inc on upgrades!)
-Source: "..\skin\*"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar"; Excludes: "@Resources\Settings.inc,@Resources\KodiData.inc"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Rainmeter skin (preserve the user's Settings.inc and Local.inc on upgrades!)
+Source: "..\skin\*"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar"; Excludes: "@Resources\Settings.inc,@Resources\Local.inc,@Resources\Local,@Resources\KodiData.inc"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\skin\@Resources\Settings.inc"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources"; Flags: onlyifdoesntexist
+Source: "..\skin\@Resources\Local.inc"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources"; Flags: onlyifdoesntexist
 
 ; Bridge scripts, Pear Desktop ASAR patcher, wallpaper helper, auto-updater, bug reporter, and launchers
 Source: "..\bridge\*"; DestDir: "{userappdata}\Rainmeter"; Excludes: "*.log,*.bak,*.tmp,ytm_history.json,ytm_kodi_history.json,ytm_startup_state.json,ytm_extras_state.json"; Flags: ignoreversion
@@ -132,9 +134,6 @@ Source: "..\plugins\*.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"; Flags: i
 #if FileExists("vendor\WebNowPlaying.dll")
 Source: "vendor\WebNowPlaying.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"; Flags: ignoreversion
 #endif
-
-; Built-in Watchlist Wallpapers Studio (pure Node.js, zero API keys, zero Python needed)
-Source: "..\wallpapers\*"; DestDir: "{app}\wallpapers"; Excludes: "cache\*,audit_state.json,watchlist.csv"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Standalone publishable browser extension (kept locally for easy unpacked install / offline fallback)
 Source: "..\extension\ytmusic-taskbar-bridge\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -154,7 +153,6 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#MyAppName}\Odśwież mostek i widżet"; Filename: "{userappdata}\Rainmeter\OdswiezMostek.cmd"; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\Studio Tapet (Tapety z Watchlisty)"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_wall_tool.ps1"" -Action OpenStudio"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\Sprawdź aktualizacje"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\Zgłoś błąd (Wyślij logi)"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\Zainstaluj lub napraw Kodi + PiP + Elementum"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"
@@ -163,7 +161,7 @@ Name: "{userprograms}\{#MyAppName}\Rozszerzenie przeglądarki"; Filename: "{app}
 Name: "{userprograms}\{#MyAppName}\Odinstaluj {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Run]
-; Main post-install setup (winget deps, wallpaper settings, WebNowPlaying.dll check, Pear patch, autostart, Kodi, launch Rainmeter + widget)
+; Main post-install setup (winget deps, wallpaper mode, WebNowPlaying.dll check, Pear patch, autostart, Kodi, launch Rainmeter + widget)
 Filename: "powershell.exe"; Parameters: "{code:GetPostInstallArgs}"; StatusMsg: "{cm:StatusConfig}"; Flags: runhidden waituntilterminated
 
 ; Optional finish-page actions
@@ -172,7 +170,6 @@ Filename: "{#ExtStoreUrl}"; Description: "{cm:RunExtStore}"; Flags: shellexec po
 #else
 Filename: "{app}\extension_setup.html"; Description: "{cm:RunExtSetup}"; Flags: shellexec postinstall skipifsilent
 #endif
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_wall_tool.ps1"" -Action OpenStudio"; Description: "{cm:RunWallStudio}"; Flags: runhidden postinstall skipifsilent unchecked
 Filename: "notepad.exe"; Parameters: """{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc"""; Description: "{cm:RunSettings}"; Flags: postinstall skipifsilent unchecked
 
 [UninstallRun]
@@ -182,22 +179,6 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Win
 var
   WallPage: TWizardPage;
   WallModeCombo: TNewComboBox;
-  WallFolderEdit: TEdit;
-  WallMinEdit: TEdit;
-
-function GetDefaultWallFolder(): String;
-var
-  PicsDir: String;
-begin
-  PicsDir := '';
-  if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders', 'My Pictures', PicsDir) then
-  begin
-    StringChangeEx(PicsDir, '%USERPROFILE%', GetEnv('USERPROFILE'), True);
-  end;
-  if (PicsDir = '') or (Pos('%', PicsDir) > 0) then
-    PicsDir := AddBackslash(GetEnv('USERPROFILE')) + 'Pictures';
-  Result := AddBackslash(PicsDir) + 'Tapety z watchlisty';
-end;
 
 function DecodeUtf8Bytes(const Raw: AnsiString; StartIdx: Integer): String;
 var
@@ -263,20 +244,19 @@ begin
   end;
 end;
 
-procedure ReadExistingWallpaperSettings(var ModeVal, FolderVal, MinVal: String; var FoundExisting: Boolean);
+function ReadExistingWallpaperMode(): String;
 var
   SettingsFile, Content, Line, Key, Val: String;
   Raw: AnsiString;
   P, EqPos: Integer;
 begin
-  FoundExisting := False;
+  Result := 'Ambient';
   SettingsFile := ExpandConstant('{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc');
   if not FileExists(SettingsFile) then Exit;
   if not LoadStringFromFile(SettingsFile, Raw) then Exit;
   Content := DecodeSettingsContent(Raw);
   StringChangeEx(Content, #13#10, #10, True);
   StringChangeEx(Content, #13, #10, True);
-  FoundExisting := True;
   while Content <> '' do
   begin
     P := Pos(#10, Content);
@@ -296,22 +276,13 @@ begin
     begin
       Key := LowerCase(Trim(Copy(Line, 1, EqPos - 1)));
       Val := Trim(Copy(Line, EqPos + 1, Length(Line)));
-      if Key = 'wallpapermode' then ModeVal := Val
-      else if Key = 'moviewallfolder' then FolderVal := Val
-      else if Key = 'moviewallminutes' then MinVal := Val;
+      if Key = 'wallpapermode' then
+      begin
+        Result := Val;
+        Exit;
+      end;
     end;
   end;
-end;
-
-procedure OnWallBrowseClick(Sender: TObject);
-var
-  Dir: String;
-begin
-  Dir := Trim(WallFolderEdit.Text);
-  if (Dir = '') or (not DirExists(Dir)) then
-    Dir := ExtractFileDir(GetDefaultWallFolder());
-  if BrowseForFolder(ExpandConstant('{cm:WallBrowsePrompt}'), Dir, True) then
-    WallFolderEdit.Text := Dir;
 end;
 
 function GetSelectedWallMode(): String;
@@ -329,28 +300,27 @@ end;
 procedure InitializeWizard();
 var
   I: Integer;
-  HasKodi, FoundExisting: Boolean;
-  ModeVal, FolderVal, MinVal: String;
-  LblMode, LblFolder, LblMin, LblHint: TNewStaticText;
-  BrowseBtn: TNewButton;
+  HasKodi: Boolean;
+  ModeVal: String;
+  LblMode, LblHint: TNewStaticText;
 begin
-  // Automatically check the Kodi component only when Kodi is already installed on this PC
-  HasKodi := DirExists(ExpandConstant('{userappdata}\Kodi'));
-  for I := 0 to WizardForm.ComponentsList.Items.Count - 1 do
+  // First install: check Kodi components only when Kodi is already installed on this PC.
+  // Updates (including the silent ones started by ytm_updater.ps1) keep the components chosen
+  // earlier, so nobody gets the PiP add-on or Elementum they did not ask for.
+  if (WizardForm.PrevAppDir = '') and (ExpandConstant('{param:COMPONENTS|}') = '') then
   begin
-    if Pos('Kodi', WizardForm.ComponentsList.ItemCaption[I]) > 0 then
+    HasKodi := DirExists(ExpandConstant('{userappdata}\Kodi'));
+    for I := 0 to WizardForm.ComponentsList.Items.Count - 1 do
     begin
-      WizardForm.ComponentsList.Checked[I] := HasKodi;
+      if Pos('Kodi', WizardForm.ComponentsList.ItemCaption[I]) > 0 then
+      begin
+        WizardForm.ComponentsList.Checked[I] := HasKodi;
+      end;
     end;
   end;
 
-  // Read existing Settings.inc on upgrade so user settings are never lost
-  ModeVal := 'Ambient';
-  FolderVal := GetDefaultWallFolder();
-  MinVal := '30';
-  ReadExistingWallpaperSettings(ModeVal, FolderVal, MinVal, FoundExisting);
+  ModeVal := ReadExistingWallpaperMode();
 
-  // Build dedicated Wallpaper Settings wizard page
   WallPage := CreateCustomPage(
     wpSelectComponents,
     ExpandConstant('{cm:WallPageTitle}'),
@@ -362,12 +332,15 @@ begin
   LblMode.Left := 0;
   LblMode.Top := 0;
   LblMode.Width := WallPage.SurfaceWidth;
+  LblMode.Height := ScaleY(30);
+  LblMode.AutoSize := False;
+  LblMode.WordWrap := True;
   LblMode.Caption := ExpandConstant('{cm:WallModeLbl}');
 
   WallModeCombo := TNewComboBox.Create(WallPage);
   WallModeCombo.Parent := WallPage.Surface;
   WallModeCombo.Left := 0;
-  WallModeCombo.Top := LblMode.Top + LblMode.Height + ScaleY(4);
+  WallModeCombo.Top := LblMode.Top + LblMode.Height + ScaleY(6);
   WallModeCombo.Width := WallPage.SurfaceWidth;
   WallModeCombo.Style := csDropDownList;
   WallModeCombo.Items.Add(ExpandConstant('{cm:WallModeAmbient}'));
@@ -379,49 +352,12 @@ begin
   else if SameText(ModeVal, 'Off') then WallModeCombo.ItemIndex := 3
   else WallModeCombo.ItemIndex := 0;
 
-  LblFolder := TNewStaticText.Create(WallPage);
-  LblFolder.Parent := WallPage.Surface;
-  LblFolder.Left := 0;
-  LblFolder.Top := WallModeCombo.Top + WallModeCombo.Height + ScaleY(14);
-  LblFolder.Width := WallPage.SurfaceWidth;
-  LblFolder.Caption := ExpandConstant('{cm:WallFolderLbl}');
-
-  BrowseBtn := TNewButton.Create(WallPage);
-  BrowseBtn.Parent := WallPage.Surface;
-  BrowseBtn.Width := ScaleX(92);
-  BrowseBtn.Height := ScaleY(23);
-  BrowseBtn.Left := WallPage.SurfaceWidth - BrowseBtn.Width;
-  BrowseBtn.Top := LblFolder.Top + LblFolder.Height + ScaleY(4);
-  BrowseBtn.Caption := ExpandConstant('{cm:WallBrowseBtn}');
-  BrowseBtn.OnClick := @OnWallBrowseClick;
-
-  WallFolderEdit := TEdit.Create(WallPage);
-  WallFolderEdit.Parent := WallPage.Surface;
-  WallFolderEdit.Left := 0;
-  WallFolderEdit.Top := BrowseBtn.Top;
-  WallFolderEdit.Width := BrowseBtn.Left - ScaleX(8);
-  WallFolderEdit.Text := FolderVal;
-
-  LblMin := TNewStaticText.Create(WallPage);
-  LblMin.Parent := WallPage.Surface;
-  LblMin.Left := 0;
-  LblMin.Top := WallFolderEdit.Top + WallFolderEdit.Height + ScaleY(14);
-  LblMin.Width := WallPage.SurfaceWidth;
-  LblMin.Caption := ExpandConstant('{cm:WallMinLbl}');
-
-  WallMinEdit := TEdit.Create(WallPage);
-  WallMinEdit.Parent := WallPage.Surface;
-  WallMinEdit.Left := 0;
-  WallMinEdit.Top := LblMin.Top + LblMin.Height + ScaleY(4);
-  WallMinEdit.Width := ScaleX(80);
-  WallMinEdit.Text := MinVal;
-
   LblHint := TNewStaticText.Create(WallPage);
   LblHint.Parent := WallPage.Surface;
   LblHint.Left := 0;
-  LblHint.Top := WallMinEdit.Top + WallMinEdit.Height + ScaleY(16);
+  LblHint.Top := WallModeCombo.Top + WallModeCombo.Height + ScaleY(18);
   LblHint.Width := WallPage.SurfaceWidth;
-  LblHint.Height := ScaleY(54);
+  LblHint.Height := ScaleY(64);
   LblHint.AutoSize := False;
   LblHint.WordWrap := True;
   LblHint.Caption := ExpandConstant('{cm:WallHint}');
@@ -432,31 +368,23 @@ var
   ResultCode: Integer;
 begin
   Result := '';
-  // Stop Rainmeter, bridge, Wallpapers Studio, hotkeys, and Pear Desktop cleanly before overwriting files
+  // Stop Rainmeter, bridge, hotkeys, and Pear Desktop cleanly before overwriting files
   Exec('taskkill.exe', '/IM Rainmeter.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/IM YTMHotkeys.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec('taskkill.exe', '/IM "YouTube Music.exe" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''node.exe'' -and ($_.CommandLine -like ''*ytm_pear_bridge.mjs*'' -or $_.CommandLine -like ''*wallpapers\server.mjs*'') } | Stop-Process -Force -ErrorAction SilentlyContinue"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''node.exe'' -and $_.CommandLine -like ''*ytm_pear_bridge.mjs*'' } | Stop-Process -Force -ErrorAction SilentlyContinue"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(900);
 end;
 
 function GetPostInstallArgs(Param: String): String;
 var
-  Args, FolderVal, MinVal: String;
+  Args: String;
 begin
   Args := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ExpandConstant('{app}\post_install.ps1') + '"';
   Args := Args + ' -InstallRoot "' + ExpandConstant('{app}') + '"';
   Args := Args + ' -RainmeterAppData "' + ExpandConstant('{userappdata}\Rainmeter') + '"';
   Args := Args + ' -RainmeterSkinsDir "' + ExpandConstant('{userdocs}\Rainmeter\Skins\YTMusicTaskbar') + '"';
   Args := Args + ' -WallpaperMode "' + GetSelectedWallMode() + '"';
-  FolderVal := Trim(WallFolderEdit.Text);
-  if FolderVal <> '' then
-    Args := Args + ' -MovieWallFolder "' + FolderVal + '"'
-  else
-    Args := Args + ' -ClearMovieWallFolder';
-  MinVal := Trim(WallMinEdit.Text);
-  if MinVal = '' then MinVal := '30';
-  Args := Args + ' -MovieWallMinutes "' + MinVal + '"';
   Args := Args + ' -LaunchAll';
   if WizardIsComponentSelected('deps') then
     Args := Args + ' -InstallDeps';

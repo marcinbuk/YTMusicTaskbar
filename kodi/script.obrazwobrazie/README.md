@@ -4,8 +4,9 @@ Okno Kodi zmienia się w małe okienko bez ramki z samym filmem, które zostaje 
 
 ## Instalacja
 
-1. Kodi → Dodatki → Zainstaluj z pliku ZIP → `script.obrazwobrazie-4.0.1.zip` (zastępuje wcześniejsze wersje, także 3.0.x).
-2. Uruchom Kodi ponownie.
+1. Pobierz `script.obrazwobrazie-….zip` z zakładki [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases).
+2. Kodi → Dodatki → Zainstaluj z pliku zip → wybierz pobrany plik (zastępuje wcześniejsze wersje, także 3.0.x).
+3. Uruchom Kodi ponownie.
 
 ## Używanie
 
@@ -17,6 +18,6 @@ Okno Kodi zmienia się w małe okienko bez ramki z samym filmem, które zostaje 
 - **X** pauzuje film i chowa Kodi na pasek zadań; po otwarciu Kodi wraca na pełny ekran.
 - Gdy Kodi wczytuje film (np. przy słabym internecie), w okienku miga wskaźnik ładowania. Jeśli film przestanie się odtwarzać na 15 sekund albo Kodi o coś zapyta, okienko samo wraca do Kodi, żeby było widać, co się dzieje.
 - Gdy Kodi jest aktywne: spacja – pauza, ← → – 10 s, ↑ ↓ – głośność, Esc – powrót do Kodi.
-- Ustawienia: Dodatki → Dodatki programów → Obraz w obrazie (PiP) → Konfiguruj (róg, rozmiar, skrót, samo włączanie po przejściu do innego programu).
+- Ustawienia: Dodatki → Moje dodatki → Programy → Picture-in-Picture (PiP) → Konfiguruj (róg, rozmiar, skrót, samo włączanie po przejściu do innego programu).
 
 Na czas okienka dodatek wyłącza wskaźnik myszy Kodi (żeby był zwykły kursor Windows) i sam włącza go z powrotem.

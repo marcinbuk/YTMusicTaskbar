@@ -281,7 +281,7 @@ function readAppVersion() {
       }
     } catch {}
   }
-  return "2.3.0";
+  return "2.3.1";
 }
 const APP_VERSION = readAppVersion();
 

@@ -1,10 +1,11 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-    Builds the browser extension ZIP and the one-file Inno Setup Windows installer (YTMusicTaskbar-Setup.exe).
+    Builds the browser extension ZIP, the standalone Kodi PiP add-on ZIP, and the one-file
+    Inno Setup Windows installer (YTMusicTaskbar-Setup.exe).
 #>
 param(
-    [string]$Version = "2.3.0",
+    [string]$Version = "2.3.1",
     [string]$ExtStoreUrl = "",
     [switch]$SkipWebNowPlayingDownload
 )
@@ -16,12 +17,41 @@ $wnpDll = Join-Path $vendorDir "WebNowPlaying.dll"
 $issPath = Join-Path $PSScriptRoot "YTMusicTaskbar.iss"
 
 # 1. Build & validate browser extension ZIP package
-Write-Output "[1/3] Building browser extension ZIP..."
+Write-Output "[1/4] Building browser extension ZIP..."
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "extension\build_extension.ps1")
 if ($LASTEXITCODE -ne 0) { throw "Extension packaging failed" }
 
-# 2. Ensure MIT-licensed WebNowPlaying.dll (x64) is present for bundling inside Setup.exe
-Write-Output "[2/3] Ensuring WebNowPlaying.dll (x64) is available..."
+# 2. Build the standalone Kodi PiP add-on ZIP (Kodi -> Add-ons -> Install from zip file)
+Write-Output "[2/4] Building Kodi PiP add-on ZIP..."
+$addonId = "script.obrazwobrazie"
+$addonDir = Join-Path $repoRoot "kodi\$addonId"
+[xml]$addonXml = [System.IO.File]::ReadAllText((Join-Path $addonDir "addon.xml"), [System.Text.Encoding]::UTF8)
+$addonVersion = $addonXml.addon.version
+if ($addonXml.addon.id -ne $addonId -or -not $addonVersion) { throw "Unexpected add-on id or version in $addonDir\addon.xml" }
+$distDir = Join-Path $repoRoot "dist"
+New-Item -ItemType Directory -Force -Path $distDir | Out-Null
+$addonZip = Join-Path $distDir "$addonId-$addonVersion.zip"
+if (Test-Path $addonZip) { Remove-Item -Force $addonZip }
+Add-Type -AssemblyName System.IO.Compression
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::Open($addonZip, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    Get-ChildItem -Path $addonDir -Recurse -File |
+        Where-Object { $_.FullName -notmatch '\\__pycache__\\' -and $_.Extension -notin '.pyc', '.pyo' } |
+        ForEach-Object {
+            # Kodi needs a single top-level folder named after the add-on and forward slashes
+            $entryName = "$addonId/" + ($_.FullName.Substring($addonDir.Length + 1) -replace "\\", "/")
+            [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $_.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal
+            ) | Out-Null
+        }
+} finally {
+    $zip.Dispose()
+}
+Write-Output "Built Kodi add-on package: $addonZip ($([Math]::Round((Get-Item $addonZip).Length / 1KB, 1)) KB)"
+
+# 3. Ensure MIT-licensed WebNowPlaying.dll (x64) is present for bundling inside Setup.exe
+Write-Output "[3/4] Ensuring WebNowPlaying.dll (x64) is available..."
 New-Item -ItemType Directory -Force -Path $vendorDir | Out-Null
 if (-not (Test-Path $wnpDll) -and -not $SkipWebNowPlayingDownload) {
     $localWnp = @(
@@ -64,8 +94,8 @@ if (-not (Test-Path $wnpDll) -and -not $SkipWebNowPlayingDownload) {
     }
 }
 
-# 3. Locate Inno Setup Compiler (ISCC.exe) and compile YTMusicTaskbar-Setup.exe
-Write-Output "[3/3] Compiling Inno Setup installer..."
+# 4. Locate Inno Setup Compiler (ISCC.exe) and compile YTMusicTaskbar-Setup.exe
+Write-Output "[4/4] Compiling Inno Setup installer..."
 $iscc = @(
     (Get-Command ISCC.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source),
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",

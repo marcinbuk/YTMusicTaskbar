@@ -3,7 +3,7 @@
 .SYNOPSIS
     YTMusicTaskbar Auto-Updater.
     Checks GitHub Releases for newer versions, verifies SHA-256 against SHA256SUMS.txt,
-    and runs the unified one-file installer so skin, bridge, plugins, wallpapers, and Kodi
+    and runs the unified one-file installer so skin, bridge, plugins, and the Kodi add-on
     stay 100% version-locked.
 #>
 param(

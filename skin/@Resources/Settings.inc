@@ -34,18 +34,12 @@ VolumeStep=5
 ; Reserved volume slider width setting (px at 100% scale).
 VolW=40
 
-; Current track cover art as Windows desktop wallpaper:
+; Current song cover (or movie / video / stream thumbnail) as Windows desktop wallpaper:
 ;   Ambient = blurred ambient backdrop + uncropped cover art in the center
 ;   Center  = clean uncropped cover art on a dark background
 ;   Fill    = cover art fills the entire screen
 ;   Off     = disabled (keeps your regular Windows wallpaper)
 WallpaperMode=Ambient
-
-; Optional folder with fallback wallpapers when idle / paused / on startup (leave blank to disable):
-MovieWallFolder=
-
-; Minutes between automatic fallback wallpaper changes while idle (0 = only on pause/startup):
-MovieWallMinutes=30
 
 ; Automatically hide the widget while fullscreen games or videos are active (1 = on, 0 = off):
 HideOnFullscreen=1

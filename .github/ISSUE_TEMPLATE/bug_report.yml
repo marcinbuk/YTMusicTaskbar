@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: Wersja YTMusicTaskbar
-      placeholder: np. v2.3.0
+      placeholder: np. v2.3.1
   - type: textarea
     id: logs
     attributes:

@@ -13,6 +13,10 @@ bridge/Rainmeter.stats
 bridge/YouTube Music/config.json
 skin/@Resources/KodiData.inc
 
+# Build outputs & downloaded vendor binaries
+dist/
+installer/vendor/
+
 # Backups, caches, and local build artifacts
 *.bak
 __pycache__/

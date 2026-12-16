@@ -1,0 +1,100 @@
+{
+  "manifest_version": 3,
+  "name": "YTMusicTaskbar Bridge",
+  "short_name": "YTMTaskbar",
+  "version": "1.0.0",
+  "description": "Connects browser media players (YouTube, Spotify, Twitch, Kick, SoundCloud) to the YTMusicTaskbar Windows widget with queues & PiP.",
+  "minimum_chrome_version": "109",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png",
+    "256": "icons/icon-256.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "YTMusicTaskbar Bridge",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
+  },
+  "background": {
+    "service_worker": "sw.js"
+  },
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://*.ytimg.com/*",
+    "https://*.googleusercontent.com/*",
+    "https://*.ggpht.com/*",
+    "https://*.scdn.co/*",
+    "https://*.spotifycdn.com/*",
+    "https://*.sndcdn.com/*",
+    "https://*.jtvnw.net/*",
+    "https://*.kick.com/*",
+    "https://*.mzstatic.com/*",
+    "https://*.dzcdn.net/*",
+    "https://*.bcbits.com/*",
+    "https://*.nflxso.net/*",
+    "https://*.tidal.com/*",
+    "https://*.pandora.com/*",
+    "https://*.userapi.com/*",
+    "https://*.yandex.net/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://open.spotify.com/*",
+        "https://soundcloud.com/*",
+        "https://www.twitch.tv/*",
+        "https://kick.com/*",
+        "https://www.netflix.com/*",
+        "https://music.apple.com/*",
+        "https://www.deezer.com/*",
+        "https://listen.tidal.com/*",
+        "https://*.bandcamp.com/*",
+        "https://www.pandora.com/*",
+        "https://www.radio-addict.com/*",
+        "https://vk.com/*",
+        "https://music.yandex.ru/*",
+        "https://music.yandex.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "all_frames": true
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "injected.js"
+      ],
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://open.spotify.com/*",
+        "https://soundcloud.com/*",
+        "https://www.twitch.tv/*",
+        "https://kick.com/*",
+        "https://www.netflix.com/*",
+        "https://music.apple.com/*",
+        "https://www.deezer.com/*",
+        "https://listen.tidal.com/*",
+        "https://*.bandcamp.com/*",
+        "https://www.pandora.com/*",
+        "https://www.radio-addict.com/*",
+        "https://vk.com/*",
+        "https://music.yandex.ru/*",
+        "https://music.yandex.com/*"
+      ]
+    }
+  ]
+}

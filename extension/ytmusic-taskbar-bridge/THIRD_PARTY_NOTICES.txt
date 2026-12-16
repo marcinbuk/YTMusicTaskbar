@@ -1,0 +1,12 @@
+THIRD-PARTY NOTICES
+
+YTMusicTaskbar Bridge incorporates and adapts media site adapters and the
+local WebSocket adapter protocol (revision 3) from:
+
+  WebNowPlaying
+  https://github.com/keifufu/WebNowPlaying
+  License: MIT License
+  Copyright (c) keifufu & contributors
+
+YTMusicTaskbar Bridge is an independent project and is not affiliated with
+or endorsed by keifufu, YouTube, Google, Spotify, Twitch, Kick, or SoundCloud.

@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YTMusicTaskbar Bridge — Instalacja rozszerzenia</title>
+  <style>
+    :root {
+      color-scheme: dark light;
+      --bg: #111216;
+      --card: #1b1d24;
+      --border: rgba(255,255,255,0.1);
+      --text: #f3f4f6;
+      --muted: #9aa0ae;
+      --accent: #ff1c48;
+      --ok: #22c55e;
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f4f5f7;
+        --card: #ffffff;
+        --border: rgba(0,0,0,0.09);
+        --text: #15171d;
+        --muted: #586070;
+      }
+    }
+    body {
+      margin: 0;
+      padding: 36px 20px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      justify-content: center;
+    }
+    .wrap { max-width: 640px; width: 100%; }
+    .hdr { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+    .hdr img { width: 48px; height: 48px; border-radius: 12px; }
+    h1 { margin: 0; font-size: 22px; }
+    .sub { color: var(--muted); font-size: 14px; margin-top: 3px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 14px;
+    }
+    .step { display: flex; gap: 12px; margin: 12px 0; align-items: flex-start; }
+    .num {
+      width: 26px; height: 26px; border-radius: 50%;
+      background: var(--accent); color: #fff; font-weight: 700;
+      display: flex; align-items: center; justify-content: center; flex: none;
+      font-size: 13px;
+    }
+    .path-box {
+      display: flex; gap: 8px; margin-top: 8px;
+      background: rgba(0,0,0,0.22); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px; align-items: center;
+    }
+    code {
+      font-family: Consolas, "Cascadia Mono", monospace;
+      font-size: 12.5px; word-break: break-all; flex: 1;
+    }
+    button {
+      background: var(--accent); color: #fff; border: none; border-radius: 7px;
+      padding: 7px 12px; font-weight: 600; cursor: pointer; font-size: 12.5px;
+    }
+    button:hover { opacity: 0.9; }
+    .note { font-size: 13px; color: var(--muted); line-height: 1.5; }
+    a { color: #ff4d6d; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr">
+      <img src="extension/icons/icon-128.png" alt="YTMusicTaskbar Bridge" />
+      <div>
+        <h1>YTMusicTaskbar zainstalowany!</h1>
+        <div class="sub">Ostatni krok (opcjonalny): dodaj rozszerzenie przeglądarki dla YouTube, Spotify, Twitch, Kick i PiP</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <strong>Szybkie wczytanie rozszerzenia w Chrome / Edge / Brave (15 sekund)</strong>
+      <div class="step">
+        <div class="num">1</div>
+        <div>Otwórz w przeglądarce stronę rozszerzeń: <code>chrome://extensions</code> (Chrome/Brave) lub <code>edge://extensions</code> (Edge) i włącz przełącznik <strong>Tryb dewelopera</strong>.</div>
+      </div>
+      <div class="step">
+        <div class="num">2</div>
+        <div>Kliknij <strong>Załaduj rozpakowane</strong> (Load unpacked) i wklej poniższą ścieżkę:
+          <div class="path-box">
+            <code id="extPath"></code>
+            <button id="copyBtn" type="button">Kopiuj ścieżkę</button>
+          </div>
+        </div>
+      </div>
+      <div class="step">
+        <div class="num">3</div>
+        <div>Gotowe! Kliknij ikonę <strong>YTMusicTaskbar Bridge</strong> na pasku przeglądarki — oba wskaźniki (<code>:8974</code> i <code>:8975</code>) zmienią kolor na zielony.</div>
+      </div>
+    </div>
+
+    <div class="card note">
+      <strong>Wskazówka dla YouTube Music (Pear Desktop):</strong><br />
+      Jeśli to pierwsza instalacja, zaloguj się jednorazowo w oknie YouTube Music na swoje konto Google, a potem zamknij okno przyciskiem <strong>X</strong> — aplikacja schowa się w tle i od tej pory będzie uruchamiać się bez widocznego okna. Okno zawsze możesz przywołać prawym przyciskiem na widżecie → <em>Show YouTube Music (Sign-in / Search)</em>.<br /><br />
+      Projekt na GitHubie: <a href="https://github.com/marcinbuk/YTMusicTaskbar" target="_blank" rel="noopener">github.com/marcinbuk/YTMusicTaskbar</a>
+    </div>
+  </div>
+  <script>
+    const rawHref = decodeURIComponent(location.href);
+    const m = rawHref.match(/^file:\/\/\/([A-Za-z]:\/.*)\/extension_setup\.html$/i);
+    const winPath = m ? (m[1].replace(/\//g, "\\") + "\\extension") : "%LOCALAPPDATA%\\YTMusicTaskbar\\extension";
+    document.getElementById("extPath").textContent = winPath;
+    document.getElementById("copyBtn").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(winPath);
+        const btn = document.getElementById("copyBtn");
+        btn.textContent = "Skopiowano!";
+        setTimeout(() => { btn.textContent = "Kopiuj ścieżkę"; }, 2000);
+      } catch {
+        prompt("Skopiuj ścieżkę (Ctrl+C):", winPath);
+      }
+    });
+  </script>
+</body>
+</html>

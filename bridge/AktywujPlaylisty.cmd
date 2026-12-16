@@ -1,65 +1,66 @@
 @echo off
 chcp 65001 >nul
-setlocal
-set "RES=%LOCALAPPDATA%\Programs\youtube-music\resources"
-set "EXE=%LOCALAPPDATA%\Programs\youtube-music\YouTube Music.exe"
-set "CFG=%APPDATA%\YouTube Music\config.json"
-set "NODE=node.exe"
-set "BRIDGE=%~dp0ytm_pear_bridge.vbs"
-set "YTMVBS=%~dp0ytm_daemon.vbs"
+setlocal EnableDelayedExpansion
+set "BRIDGE_DIR=%~dp0"
+set "BRIDGE=%BRIDGE_DIR%ytm_pear_bridge.vbs"
+set "YTMVBS=%BRIDGE_DIR%ytm_daemon.vbs"
+set "PATCHER=%BRIDGE_DIR%patch_pear_asar.mjs"
+set "RM=%ProgramFiles%\Rainmeter\Rainmeter.exe"
+
+set "NODE="
+for /f "delims=" %%I in ('where node.exe 2^>nul') do if not defined NODE set "NODE=%%I"
+if not defined NODE if exist "%ProgramFiles%\nodejs\node.exe" set "NODE=%ProgramFiles%\nodejs\node.exe"
+if not defined NODE if exist "%LOCALAPPDATA%\Programs\nodejs\node.exe" set "NODE=%LOCALAPPDATA%\Programs\nodejs\node.exe"
+if not defined NODE if exist "%ProgramFiles(x86)%\nodejs\node.exe" set "NODE=%ProgramFiles(x86)%\nodejs\node.exe"
+if not defined NODE (
+  for /d %%D in ("%USERPROFILE%\.tools\node\*") do (
+    if exist "%%~fD\node.exe" set "NODE=%%~fD\node.exe"
+  )
+)
+
+if not defined NODE (
+  echo BLAD: Nie znaleziono Node.js ^(node.exe^). Zainstaluj Node.js LTS i uruchom skrypt ponownie.
+  pause
+  exit /b 1
+)
+
+if not exist "%PATCHER%" (
+  echo BLAD: Brak pliku %PATCHER%
+  pause
+  exit /b 1
+)
 
 echo [1/4] Zamykam YouTube Music i stary mostek...
 taskkill /IM "YouTube Music.exe" /F >nul 2>&1
 powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -like '*ytm_pear_bridge.mjs*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }" >nul 2>&1
 timeout /t 2 /nobreak >nul
 
-if not exist "%RES%\app.asar.patched" (
-  echo BLAD: Brak pliku %RES%\app.asar.patched
+echo [2/4] Nakladam poprawki Pear Desktop ^(ukryty start, API, playlisty, shuffle^)...
+"%NODE%" "%PATCHER%" --configure-config --force
+if errorlevel 1 (
+  echo.
+  echo BLAD: Nie udalo sie spatchowac Pear Desktop. Upewnij sie, ze YouTube Music Desktop App jest zainstalowany i zamkniety.
   pause
   exit /b 1
 )
 
-if not exist "%RES%\app.asar.orig" (
-  echo [2/4] Tworze kopie zapasowa app.asar.orig...
-  copy /Y "%RES%\app.asar" "%RES%\app.asar.orig" >nul
-)
-
-echo [3/4] Aktywuje poprawki ukrytego startu w zasobniku, sterowania i playlist...
-set "COPIED=0"
-for /L %%i in (1,1,6) do (
-  copy /Y "%RES%\app.asar.patched" "%RES%\app.asar" >nul 2>&1
-  if not errorlevel 1 (
-    set "COPIED=1"
-    goto :copied_ok
-  )
-  timeout /t 1 /nobreak >nul
-)
-
-:copied_ok
-if "%COPIED%"=="0" (
-  echo BLAD: Nie udalo sie podmienic app.asar. Zamknij recznie YouTube Music z zasobnika i uruchom ponownie ten skrypt.
-  pause
-  exit /b 1
-)
-
-where node.exe >nul 2>&1 && (
-  node.exe -e "const fs=require('fs'),p=process.argv[1];if(fs.existsSync(p)){const j=JSON.parse(fs.readFileSync(p,'utf8'));j.options=j.options||{};j.options.tray=true;j.options.appVisible=false;j.options.startAtLogin=true;j.options.autoUpdates=false;fs.writeFileSync(p,JSON.stringify(j,null,'\t'),'utf8');}" "%CFG%" >nul 2>&1
-)
-
-echo [4/4] Uruchamiam YouTube Music calkowicie w tle, mostek i odswiezam Rainmeter...
+echo [3/4] Uruchamiam YouTube Music w tle i mostek...
 start "" wscript.exe //B "%YTMVBS%"
 timeout /t 2 /nobreak >nul
 start "" wscript.exe //B "%BRIDGE%"
 timeout /t 1 /nobreak >nul
-if exist "%ProgramFiles%\Rainmeter\Rainmeter.exe" (
+
+echo [4/4] Odswiezam / uruchamiam Rainmeter...
+if exist "%RM%" (
   tasklist /FI "IMAGENAME eq Rainmeter.exe" 2>nul | find /I "Rainmeter.exe" >nul
   if errorlevel 1 (
-    start "" "%ProgramFiles%\Rainmeter\Rainmeter.exe"
+    start "" "%RM%"
   ) else (
-    "%ProgramFiles%\Rainmeter\Rainmeter.exe" !RefreshApp
+    "%RM%" !RefreshApp
   )
 )
+
 echo.
-echo GOTOWE! YouTube Music dziala calkowicie ukryte w tle (bez okna, paska zadan i zasobnika).
+echo GOTOWE! YouTube Music dziala w tle, mostek i widzet sa aktywne.
 timeout /t 2 /nobreak >nul
 exit /b 0

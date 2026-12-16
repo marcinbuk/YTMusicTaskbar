@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>YTMusicTaskbar Bridge</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="hdr">
+    <div class="brand">
+      <img src="icons/icon-48.png" alt="YTMusicTaskbar Bridge" class="logo" width="28" height="28" />
+      <div>
+        <div class="title">YTMusicTaskbar Bridge</div>
+        <div class="subtitle" id="versionLabel">v1.0.0</div>
+      </div>
+    </div>
+    <button id="reconnectBtn" class="btn-ghost" title="Reconnect to local desktop widget">Reconnect</button>
+  </header>
+
+  <section class="card">
+    <div class="section-label">Local Desktop Connection</div>
+    <div class="status-row">
+      <span class="dot" id="dotWnp"></span>
+      <span class="status-name">Taskbar Widget <span class="muted">(:8974)</span></span>
+      <span class="status-val" id="txtWnp">Checking…</span>
+    </div>
+    <div class="status-row">
+      <span class="dot" id="dotQueue"></span>
+      <span class="status-name">Queue, Playlists &amp; PiP <span class="muted">(:8975)</span></span>
+      <span class="status-val" id="txtQueue">Checking…</span>
+    </div>
+  </section>
+
+  <section class="card" id="nowPlayingCard">
+    <div class="section-label">
+      <span>Active Browser Tab</span>
+      <span class="pill" id="siteBadge">Idle</span>
+    </div>
+    <div class="np-title" id="npTitle">No active media tab</div>
+    <div class="np-artist" id="npArtist">Open YouTube, Spotify, Twitch, Kick or SoundCloud</div>
+  </section>
+
+  <section class="card">
+    <div class="section-label">Enabled Media Sites</div>
+    <div class="chips" id="siteChips"></div>
+  </section>
+
+  <section class="card">
+    <div class="section-label">Options</div>
+    <label class="toggle-row">
+      <span>Clean artist names (remove “- Topic”, “VEVO”)</span>
+      <input type="checkbox" id="optSanitizeArtist" />
+    </label>
+    <label class="toggle-row">
+      <span>Prefer desktop players when active</span>
+      <input type="checkbox" id="optDesktopPlayers" />
+    </label>
+  </section>
+
+  <footer class="ftr">
+    <a href="https://github.com/marcinbuk/YTMusicTaskbar" target="_blank" rel="noopener noreferrer">GitHub</a>
+    <span>·</span>
+    <a href="https://github.com/marcinbuk/YTMusicTaskbar/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy</a>
+    <span>·</span>
+    <span class="muted">Localhost only</span>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

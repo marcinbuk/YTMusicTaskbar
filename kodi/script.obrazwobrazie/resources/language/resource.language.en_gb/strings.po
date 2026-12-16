@@ -1,0 +1,139 @@
+# Kodi Media Center language file
+# Addon Name: Obraz w obrazie (PiP)
+# Addon id: script.obrazwobrazie
+msgid ""
+msgstr ""
+"Project-Id-Version: script.obrazwobrazie\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: en_GB\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
+
+msgctxt "#30100"
+msgid "Window"
+msgstr ""
+
+msgctxt "#30101"
+msgid "Corner of the screen"
+msgstr ""
+
+msgctxt "#30102"
+msgid "Size"
+msgstr ""
+
+msgctxt "#30103"
+msgid "Distance from the screen edge (px)"
+msgstr ""
+
+msgctxt "#30104"
+msgid "Remember where I put the window and its size"
+msgstr ""
+
+msgctxt "#30105"
+msgid "Rounded corners (Windows 11)"
+msgstr ""
+
+msgctxt "#30110"
+msgid "Bottom right"
+msgstr ""
+
+msgctxt "#30111"
+msgid "Bottom left"
+msgstr ""
+
+msgctxt "#30112"
+msgid "Top right"
+msgstr ""
+
+msgctxt "#30113"
+msgid "Top left"
+msgstr ""
+
+msgctxt "#30120"
+msgid "Small"
+msgstr ""
+
+msgctxt "#30121"
+msgid "Medium"
+msgstr ""
+
+msgctxt "#30122"
+msgid "Large"
+msgstr ""
+
+msgctxt "#30150"
+msgid "The window opens where you last left it. Changing the corner or size above starts again from that corner."
+msgstr ""
+
+msgctxt "#30151"
+msgid "On: the shortcut works in every program, but other programs can no longer use the same keys. Off: it works only when Kodi is the active window."
+msgstr ""
+
+msgctxt "#30152"
+msgid "Like Chrome: when a video plays in Kodi and you switch to another program, the video moves into the small window by itself."
+msgstr ""
+
+msgctxt "#30200"
+msgid "Controls"
+msgstr ""
+
+msgctxt "#30201"
+msgid "Shortcut"
+msgstr ""
+
+msgctxt "#30202"
+msgid "Shortcut works in every program"
+msgstr ""
+
+msgctxt "#30204"
+msgid "Open the window by itself when I switch to another program during a video"
+msgstr ""
+
+msgctxt "#30210"
+msgid "Ctrl+Alt+P (on a Polish keyboard also right Alt+P)"
+msgstr ""
+
+msgctxt "#30211"
+msgid "Alt+P (like Chrome's PiP extension)"
+msgstr ""
+
+msgctxt "#30212"
+msgid "F12"
+msgstr ""
+
+msgctxt "#30213"
+msgid "None"
+msgstr ""
+
+msgctxt "#30300"
+msgid "Start a video first"
+msgstr ""
+
+msgctxt "#30301"
+msgid "Picture-in-picture works in Kodi for Windows only"
+msgstr ""
+
+msgctxt "#30302"
+msgid "Could not shrink the Kodi window"
+msgstr ""
+
+msgctxt "#30303"
+msgid "Another program already uses this shortcut, so it works only inside Kodi"
+msgstr ""
+
+msgctxt "#30304"
+msgid "The add-on's background service is not running. Restart Kodi."
+msgstr ""
+
+msgctxt "#30305"
+msgid "The video stopped playing, so Kodi is back"
+msgstr ""
+
+msgctxt "#30306"
+msgid "Kodi is waiting for your answer"
+msgstr ""
+
+msgctxt "#30307"
+msgid "The graphics driver was restarted, so the video was stopped. Start it again."
+msgstr ""

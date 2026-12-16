@@ -1,0 +1,15 @@
+{
+  "name": "Elementum",
+  "plugin": "plugin.video.elementum",
+  "priority": 100,
+  "is_resolvable": "true",
+  "make_playlist": "true",
+  "assert": {
+    "play_movie": ["tmdb"],
+    "play_episode": ["tmdb", "season", "episode"]
+  },
+  "play_movie": "plugin://plugin.video.elementum/movie/{tmdb}/play",
+  "play_episode": "plugin://plugin.video.elementum/show/{tmdb}/season/{season}/episode/{episode}/play",
+  "search_movie": "plugin://plugin.video.elementum/movies/search?q={title_url+}",
+  "search_episode": "plugin://plugin.video.elementum/shows/search?q={showname_url+}"
+}

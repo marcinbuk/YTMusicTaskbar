@@ -1,0 +1,24 @@
+# Runtime data and private configuration
+bridge/*.log
+bridge/ytm_history.json
+bridge/ytm_kodi_history.json
+bridge/ytm_startup_state.json
+bridge/ytm_extras_state.json
+bridge/ytm_kodi_cache/
+bridge/YTMOriginalWallpaper.png
+bridge/YTMOriginalWallpaper.txt
+bridge/Rainmeter.ini
+bridge/Rainmeter.data
+bridge/Rainmeter.stats
+bridge/YouTube Music/config.json
+skin/@Resources/KodiData.inc
+
+# Backups, caches, and local build artifacts
+*.bak
+__pycache__/
+*.py[cod]
+node_modules/
+app.asar
+app.asar.patched
+app.asar.orig
+*.tmp

@@ -1,0 +1,469 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Obraz w obrazie (PiP): the whole Kodi window while the PiP window is on. -->
+<window>
+	<zorder>50</zorder>
+	<defaultcontrol always="true">90</defaultcontrol>
+	<onload>SetProperty(script.obrazwobrazie.dialog,1,home)</onload>
+	<onunload>ClearProperty(script.obrazwobrazie.dialog,home)</onunload>
+	<animation type="WindowOpen" reversible="false">
+		<effect type="fade" start="0" end="100" time="120" />
+	</animation>
+	<animation type="WindowClose" reversible="false">
+		<effect type="fade" start="100" end="0" time="80" />
+	</animation>
+	<controls>
+		<control type="image">
+			<left>0</left>
+			<top>0</top>
+			<width>1920</width>
+			<height>1080</height>
+			<texture colordiffuse="FF000000">owo_white.png</texture>
+		</control>
+		<control type="videowindow">
+			<left>0</left>
+			<top>0</top>
+			<width>1920</width>
+			<height>1080</height>
+		</control>
+		<control type="button" id="90">
+			<left>0</left>
+			<top>0</top>
+			<width>1</width>
+			<height>1</height>
+			<texturefocus />
+			<texturenofocus />
+			<label />
+		</control>
+		<control type="group">
+			<visible>Player.HasVideo + Player.Paused + !String.IsEqual(Window(Home).Property(script.obrazwobrazie.controls),1)</visible>
+			<animation effect="fade" time="150">VisibleChange</animation>
+			<control type="image">
+				<left>860</left>
+				<top>440</top>
+				<width>200</width>
+				<height>200</height>
+				<aspectratio>keep</aspectratio>
+				<texture colordiffuse="8C000000">owo_circle.png</texture>
+			</control>
+			<control type="image">
+				<left>860</left>
+				<top>440</top>
+				<width>200</width>
+				<height>200</height>
+				<aspectratio>keep</aspectratio>
+				<texture>owo_play.png</texture>
+			</control>
+		</control>
+		<control type="group">
+			<visible>!Player.HasVideo + !String.IsEmpty(Window(Home).Property(script.obrazwobrazie.loading))</visible>
+			<animation effect="fade" time="150">VisibleChange</animation>
+			<control type="group">
+				<animation effect="fade" start="100" end="35" time="700" pulse="true" condition="true">Conditional</animation>
+				<control type="image">
+					<left>860</left>
+					<top>290</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="A6000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>860</left>
+					<top>290</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_dots.png</texture>
+				</control>
+			</control>
+			<control type="label">
+				<left>120</left>
+				<top>535</top>
+				<width>1680</width>
+				<height>70</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font48_bold</font>
+				<textcolor>FFFFFFFF</textcolor>
+				<label>$INFO[Window(Home).Property(script.obrazwobrazie.loading)]</label>
+			</control>
+			<control type="label">
+				<left>120</left>
+				<top>620</top>
+				<width>1680</width>
+				<height>60</height>
+				<align>center</align>
+				<aligny>center</aligny>
+				<font>font30</font>
+				<textcolor>CCFFFFFF</textcolor>
+				<label>$INFO[Window(Home).Property(script.obrazwobrazie.loadsub)]</label>
+			</control>
+		</control>
+		<control type="group" id="100">
+			<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.controls),1)</visible>
+			<animation effect="fade" time="150">VisibleChange</animation>
+			<control type="image">
+				<left>0</left>
+				<top>0</top>
+				<width>1920</width>
+				<height>1080</height>
+				<texture colordiffuse="59000000">owo_white.png</texture>
+			</control>
+			<control type="image">
+				<left>12</left>
+				<top>12</top>
+				<width>84</width>
+				<height>84</height>
+				<aspectratio align="left" aligny="top">keep</aspectratio>
+				<texture colordiffuse="B3FFFFFF">owo_grip_tl.png</texture>
+			</control>
+			<control type="image">
+				<left>1824</left>
+				<top>12</top>
+				<width>84</width>
+				<height>84</height>
+				<aspectratio align="right" aligny="top">keep</aspectratio>
+				<texture colordiffuse="B3FFFFFF">owo_grip_tr.png</texture>
+			</control>
+			<control type="image">
+				<left>12</left>
+				<top>984</top>
+				<width>84</width>
+				<height>84</height>
+				<aspectratio align="left" aligny="bottom">keep</aspectratio>
+				<texture colordiffuse="B3FFFFFF">owo_grip_bl.png</texture>
+			</control>
+			<control type="image">
+				<left>1824</left>
+				<top>984</top>
+				<width>84</width>
+				<height>84</height>
+				<aspectratio align="right" aligny="bottom">keep</aspectratio>
+				<texture colordiffuse="B3FFFFFF">owo_grip_br.png</texture>
+			</control>
+			<control type="group" id="101">
+				<left>120</left>
+				<top>70</top>
+				<width>150</width>
+				<height>150</height>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="66000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),101)</visible>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_restore.png</texture>
+				</control>
+			</control>
+			<control type="group" id="102">
+				<left>1650</left>
+				<top>70</top>
+				<width>150</width>
+				<height>150</height>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="66000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),102)</visible>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_close.png</texture>
+				</control>
+			</control>
+			<control type="group" id="113">
+				<left>120</left>
+				<top>790</top>
+				<width>150</width>
+				<height>150</height>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="66000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),113)</visible>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<visible>!Player.Muted</visible>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_volume.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>150</width>
+					<height>150</height>
+					<visible>Player.Muted</visible>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_muted.png</texture>
+				</control>
+			</control>
+			<control type="group" id="111">
+				<left>500</left>
+				<top>440</top>
+				<width>200</width>
+				<height>200</height>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="66000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),111)</visible>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_back10.png</texture>
+				</control>
+			</control>
+			<control type="group" id="110">
+				<left>810</left>
+				<top>390</top>
+				<width>300</width>
+				<height>300</height>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>300</width>
+					<height>300</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="66000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>300</width>
+					<height>300</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),110)</visible>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>300</width>
+					<height>300</height>
+					<visible>!Player.Paused</visible>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_pause.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>300</width>
+					<height>300</height>
+					<visible>Player.Paused</visible>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_play.png</texture>
+				</control>
+			</control>
+			<control type="group" id="112">
+				<left>1220</left>
+				<top>440</top>
+				<width>200</width>
+				<height>200</height>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="66000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),112)</visible>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_fwd10.png</texture>
+				</control>
+			</control>
+			<control type="group" id="114">
+				<left>1510</left>
+				<top>440</top>
+				<width>200</width>
+				<height>200</height>
+				<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hasnext),1) + String.IsEmpty(Window(Home).Property(script.obrazwobrazie.loading))</visible>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="66000000">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),114)</visible>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="40FFFFFF">owo_circle.png</texture>
+				</control>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>200</width>
+					<height>200</height>
+					<aspectratio>keep</aspectratio>
+					<texture>owo_next.png</texture>
+				</control>
+			</control>
+			<control type="group" id="120">
+				<left>120</left>
+				<top>950</top>
+				<width>1680</width>
+				<height>70</height>
+				<control type="progress">
+					<left>0</left>
+					<top>29</top>
+					<width>1680</width>
+					<height>12</height>
+					<info>Player.Progress</info>
+					<texturebg colordiffuse="4DFFFFFF">owo_white.png</texturebg>
+					<midtexture colordiffuse="FFFFFFFF">owo_white.png</midtexture>
+				</control>
+				<control type="slider">
+					<left>0</left>
+					<top>0</top>
+					<width>1680</width>
+					<height>70</height>
+					<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.hover),120)</visible>
+					<texturesliderbar colordiffuse="00FFFFFF">owo_nib.png</texturesliderbar>
+					<textureslidernib>owo_nib.png</textureslidernib>
+					<textureslidernibfocus>owo_nib.png</textureslidernibfocus>
+					<action>seek</action>
+				</control>
+			</control>
+		</control>
+		<control type="group">
+			<visible>Player.Caching</visible>
+			<animation effect="fade" time="150">VisibleChange</animation>
+			<animation effect="fade" start="100" end="35" time="700" pulse="true" condition="Player.Caching">Conditional</animation>
+			<control type="image">
+				<left>860</left>
+				<top>440</top>
+				<width>200</width>
+				<height>200</height>
+				<aspectratio>keep</aspectratio>
+				<texture colordiffuse="A6000000">owo_circle.png</texture>
+			</control>
+			<control type="image">
+				<left>860</left>
+				<top>440</top>
+				<width>200</width>
+				<height>200</height>
+				<aspectratio>keep</aspectratio>
+				<texture>owo_dots.png</texture>
+			</control>
+		</control>
+		<control type="group">
+			<visible>String.IsEqual(Window(Home).Property(script.obrazwobrazie.volume),1)</visible>
+			<animation effect="fade" time="120">VisibleChange</animation>
+			<control type="image">
+				<left>660</left>
+				<top>70</top>
+				<width>600</width>
+				<height>110</height>
+				<texture colordiffuse="99000000">owo_white.png</texture>
+			</control>
+			<control type="image">
+				<left>680</left>
+				<top>80</top>
+				<width>90</width>
+				<height>90</height>
+				<visible>!Player.Muted</visible>
+				<aspectratio>keep</aspectratio>
+				<texture>owo_volume.png</texture>
+			</control>
+			<control type="image">
+				<left>680</left>
+				<top>80</top>
+				<width>90</width>
+				<height>90</height>
+				<visible>Player.Muted</visible>
+				<aspectratio>keep</aspectratio>
+				<texture>owo_muted.png</texture>
+			</control>
+			<control type="progress">
+				<left>790</left>
+				<top>119</top>
+				<width>440</width>
+				<height>12</height>
+				<info>Player.Volume</info>
+				<texturebg colordiffuse="4DFFFFFF">owo_white.png</texturebg>
+				<midtexture colordiffuse="FFFFFFFF">owo_white.png</midtexture>
+			</control>
+		</control>
+	</controls>
+</window>

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<addon id="script.obrazwobrazie" name="Picture-in-Picture (PiP)" version="4.0.4" provider-name="YTMusicTaskbar">
+  <requires>
+    <import addon="xbmc.python" version="3.0.0"/>
+  </requires>
+  <extension point="xbmc.python.script" library="default.py">
+    <provides>executable</provides>
+  </extension>
+  <extension point="xbmc.service" library="service.py" start="login"/>
+  <extension point="xbmc.addon.metadata">
+    <summary lang="pl_PL">Film w pływającym okienku nad innymi programami, jak obraz w obrazie w Chrome</summary>
+    <summary lang="en_GB">Floating always-on-top video window, like picture-in-picture in Chrome</summary>
+    <description lang="pl_PL">Ctrl+Alt+P (na polskiej klawiaturze też prawy Alt+P), naciśnięte w dowolnym programie, zmienia samo okno Kodi w małe okienko bez ramki, w którym jest tylko film. Okienko zostaje nad innymi programami. Film wyświetla się raz i gra dalej, cokolwiek robisz. Po najechaniu myszą pojawiają się przyciski: pauza, 10 sekund do tyłu i do przodu, wyciszenie, pasek postępu (kliknij, żeby przeskoczyć), powrót do Kodi i zamknięcie. Przeciągnij obraz, żeby przesunąć okienko, albo krawędź czy róg (widać tam uchwyty), żeby zmienić rozmiar. Kliknięcia w okienko nie zabierają fokusu programowi, w którym pracujesz. Ten sam skrót, dwuklik albo przycisk ze strzałkami w rogach przywraca Kodi. Działa w Kodi na Windows.</description>
+    <description lang="en_GB">Ctrl+Alt+P, pressed in any program, turns Kodi's own window into a small borderless window that shows just the video and stays above other programs. The video is shown once and keeps playing whatever you do. Hovering shows buttons: pause, back and forward 10 seconds, mute, progress bar (click to jump), back to Kodi and close. Drag the picture to move the window, or an edge or corner (grips are shown there) to resize it. Clicking the window does not take the focus from the program you work in. The same shortcut, a double click or the expand button brings Kodi back. Works in Kodi for Windows.</description>
+    <platform>all</platform>
+    <license>MIT</license>
+    <news>4.0.4: English UI labels, Next Episode PiP button, seamless episode switching overlay.
+4.0.3: Disabling, updating, or reloading the add-on while PiP is active no longer hangs Kodi.
+4.0.2: Safely stops playback before restoring the window if the graphics driver resets.
+4.0.1: Added loading spinner while buffering and automatic restore on dialogs or stalled playback.
+4.0.0: Single-window borderless PiP with hover controls, resize grips, and no focus stealing.</news>
+    <assets>
+      <icon>resources/icon.png</icon>
+    </assets>
+  </extension>
+</addon>

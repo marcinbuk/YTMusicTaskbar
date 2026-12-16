@@ -1,0 +1,139 @@
+# Kodi Media Center language file
+# Addon Name: Obraz w obrazie (PiP)
+# Addon id: script.obrazwobrazie
+msgid ""
+msgstr ""
+"Project-Id-Version: script.obrazwobrazie\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Language: pl_PL\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgctxt "#30100"
+msgid "Window"
+msgstr "Okienko"
+
+msgctxt "#30101"
+msgid "Corner of the screen"
+msgstr "Róg ekranu"
+
+msgctxt "#30102"
+msgid "Size"
+msgstr "Rozmiar"
+
+msgctxt "#30103"
+msgid "Distance from the screen edge (px)"
+msgstr "Odstęp od krawędzi ekranu (px)"
+
+msgctxt "#30104"
+msgid "Remember where I put the window and its size"
+msgstr "Zapamiętuj położenie i rozmiar okienka"
+
+msgctxt "#30105"
+msgid "Rounded corners (Windows 11)"
+msgstr "Zaokrąglone rogi (Windows 11)"
+
+msgctxt "#30110"
+msgid "Bottom right"
+msgstr "Prawy dolny"
+
+msgctxt "#30111"
+msgid "Bottom left"
+msgstr "Lewy dolny"
+
+msgctxt "#30112"
+msgid "Top right"
+msgstr "Prawy górny"
+
+msgctxt "#30113"
+msgid "Top left"
+msgstr "Lewy górny"
+
+msgctxt "#30120"
+msgid "Small"
+msgstr "Mały"
+
+msgctxt "#30121"
+msgid "Medium"
+msgstr "Średni"
+
+msgctxt "#30122"
+msgid "Large"
+msgstr "Duży"
+
+msgctxt "#30150"
+msgid "The window opens where you last left it. Changing the corner or size above starts again from that corner."
+msgstr "Okienko otwiera się tam, gdzie je ostatnio zostawiłeś. Po zmianie rogu albo rozmiaru wyżej znów startuje z wybranego rogu."
+
+msgctxt "#30151"
+msgid "On: the shortcut works in every program, but other programs can no longer use the same keys. Off: it works only when Kodi is the active window."
+msgstr "Włączone: skrót działa w każdym programie, ale inne programy nie mogą już używać tych klawiszy. Wyłączone: działa tylko wtedy, gdy Kodi jest aktywnym oknem."
+
+msgctxt "#30152"
+msgid "Like Chrome: when a video plays in Kodi and you switch to another program, the video moves into the small window by itself."
+msgstr "Jak w Chrome: gdy w Kodi leci film i przejdziesz do innego programu, film sam przenosi się do okienka."
+
+msgctxt "#30200"
+msgid "Controls"
+msgstr "Sterowanie"
+
+msgctxt "#30201"
+msgid "Shortcut"
+msgstr "Skrót"
+
+msgctxt "#30202"
+msgid "Shortcut works in every program"
+msgstr "Skrót działa w każdym programie"
+
+msgctxt "#30204"
+msgid "Open the window by itself when I switch to another program during a video"
+msgstr "Włączaj okienko samo, gdy w trakcie filmu przejdę do innego programu"
+
+msgctxt "#30210"
+msgid "Ctrl+Alt+P (on a Polish keyboard also right Alt+P)"
+msgstr "Ctrl+Alt+P (na polskiej klawiaturze też prawy Alt+P)"
+
+msgctxt "#30211"
+msgid "Alt+P (like Chrome's PiP extension)"
+msgstr "Alt+P (jak rozszerzenie PiP w Chrome)"
+
+msgctxt "#30212"
+msgid "F12"
+msgstr "F12"
+
+msgctxt "#30213"
+msgid "None"
+msgstr "Brak"
+
+msgctxt "#30300"
+msgid "Start a video first"
+msgstr "Najpierw włącz film"
+
+msgctxt "#30301"
+msgid "Picture-in-picture works in Kodi for Windows only"
+msgstr "Obraz w obrazie działa tylko w Kodi na Windows"
+
+msgctxt "#30302"
+msgid "Could not shrink the Kodi window"
+msgstr "Nie udało się zmniejszyć okna Kodi"
+
+msgctxt "#30303"
+msgid "Another program already uses this shortcut, so it works only inside Kodi"
+msgstr "Inny program używa już tego skrótu, więc działa on tylko w Kodi"
+
+msgctxt "#30304"
+msgid "The add-on's background service is not running. Restart Kodi."
+msgstr "Usługa dodatku nie działa. Uruchom ponownie Kodi."
+
+msgctxt "#30305"
+msgid "The video stopped playing, so Kodi is back"
+msgstr "Film przestał się odtwarzać, więc wróciłem do Kodi"
+
+msgctxt "#30306"
+msgid "Kodi is waiting for your answer"
+msgstr "Kodi czeka na Twoją odpowiedź"
+
+msgctxt "#30307"
+msgid "The graphics driver was restarted, so the video was stopped. Start it again."
+msgstr "Sterownik grafiki uruchomił się ponownie, więc film został zatrzymany. Włącz go jeszcze raz."

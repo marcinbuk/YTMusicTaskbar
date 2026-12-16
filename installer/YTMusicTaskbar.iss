@@ -11,7 +11,7 @@
 ; =============================================================================
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.3.1"
+  #define MyAppVersion "2.3.2"
 #endif
 
 ; Once published on Chrome Web Store or Microsoft Edge Add-ons, paste the store URL here

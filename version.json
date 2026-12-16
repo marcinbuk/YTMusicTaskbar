@@ -1,10 +1,10 @@
 {
-  "version": "2.3.1",
+  "version": "2.3.2",
   "releasedAt": "2026-12-16",
   "repo": "marcinbuk/YTMusicTaskbar",
   "components": {
-    "skin": "2.3.1",
-    "bridge": "2.3.1",
+    "skin": "2.3.2",
+    "bridge": "2.3.2",
     "queuePlugin": "YTMQueue22.dll",
     "wallPlugin": "YTMWall8.dll",
     "topPlugin": "TaskbarTop6.dll",

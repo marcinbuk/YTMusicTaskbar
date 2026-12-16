@@ -73,3 +73,9 @@ DuckIgnore=
 
 ; Optional TMDB v3 API key for Kodi Elementum search metadata & artwork (leave blank to use Elementum only):
 TmdbApiKey=
+
+; Automatic updates from GitHub Releases (SHA-256 verified):
+;   Auto   = check in background and update automatically while paused/idle
+;   Prompt = ask before downloading and installing an update
+;   Off    = disable background update checks (manual check via right-click menu still works)
+AutoUpdate=Auto

@@ -1,0 +1,17 @@
+{
+  "version": "2.3.0",
+  "releasedAt": "2026-12-16",
+  "repo": "marcinbuk/YTMusicTaskbar",
+  "components": {
+    "skin": "2.3.0",
+    "bridge": "2.3.0",
+    "queuePlugin": "YTMQueue22.dll",
+    "wallPlugin": "YTMWall7.dll",
+    "topPlugin": "TaskbarTop6.dll",
+    "seekPlugin": "YTMSeek.dll",
+    "keySkipPlugin": "YTMKeySkip.dll",
+    "extension": "1.0.1",
+    "wallpapersStudio": "2.3.0",
+    "kodiPip": "1.0.0"
+  }
+}

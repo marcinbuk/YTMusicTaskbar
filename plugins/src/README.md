@@ -1,0 +1,38 @@
+# Custom Rainmeter Plugins — C Source & Build Guide (Windows x64)
+
+All custom Rainmeter plugins in `plugins/` are 64-bit (`x86_64`) native Windows DLLs built for 64-bit Rainmeter (matching Rainmeter's x64 architecture).
+
+## Included Sources
+
+| Binary | Source File | Purpose |
+|---|---|---|
+| `plugins/YTMQueue22.dll` | `YTMQueue22.c` | Queue, playlists, liked songs, multi-service search, history & Kodi popup WebSocket bridge (`127.0.0.1:8975` / `8976`) |
+| `plugins/YTMWall7.dll` | `YTMWall.c` | Dynamic album-art desktop wallpaper (`Ambient` / `Center` / `Fill`) & idle fallback wallpaper slideshow |
+| `plugins/TaskbarTop6.dll` | `TaskbarTop2.c` | Keeps taskbar widget positioned cleanly above Windows 11 taskbar, hides during fullscreen games/videos |
+| `plugins/YTMKeySkip.dll` | `YTMKeySkip.c` | Global Previous/Next track hotkeys (`PGUP`/`PGDN`) |
+| `bridge/YTMHotkeys.exe` | `YTMHotkeys.c` | Optional elevated-privilege hotkey helper for Administrator / anti-cheat games |
+| `plugins/YTMSeek.dll` | *(precompiled binary)* | Click/drag progress-bar seek & hover timestamp preview plugin |
+
+> **Required third-party plugin:** `WebNowPlaying.dll` (64-bit x64, MIT, from [keifufu/WebNowPlaying-Rainmeter](https://github.com/keifufu/WebNowPlaying-Rainmeter/releases)) is bundled automatically inside `YTMusicTaskbar-Setup-v*.exe` and installed to `%APPDATA%\Rainmeter\Plugins\WebNowPlaying.dll`.
+
+## Building from Source (LLVM Clang + `lld-link`, zero MSVC CRT dependency)
+
+Prerequisites:
+- [LLVM for Windows (x64)](https://github.com/llvm/llvm-project/releases) installed at `C:\Program Files\LLVM\bin` (`clang.exe`, `lld-link.exe`, `llvm-dlltool.exe`).
+
+Build `YTMQueue22.dll`:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\plugins\src\build_queue22.ps1
+```
+
+Manual compile example (freestanding Win64 DLL):
+
+```powershell
+cd plugins\src
+foreach ($d in 'k19_k32','k19_u32','k19_sh32','k19_ws2') {
+  & "C:\Program Files\LLVM\bin\llvm-dlltool.exe" -m i386:x86-64 -d "$d.def" -l "$d.lib"
+}
+& "C:\Program Files\LLVM\bin\clang.exe" --target=x86_64-pc-windows-msvc -O2 -ffreestanding -fno-builtin -fno-stack-protector -mno-stack-arg-probe -c YTMQueue22.c -o YTMQueue22.obj
+& "C:\Program Files\LLVM\bin\lld-link.exe" /NOLOGO /DLL /ENTRY:DllMain /NODEFAULTLIB /SUBSYSTEM:WINDOWS /NOIMPLIB /OUT:..\YTMQueue22.dll YTMQueue22.obj k19_k32.lib k19_u32.lib k19_sh32.lib k19_ws2.lib
+```

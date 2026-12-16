@@ -11,6 +11,7 @@ param(
     [switch]$PatchPear,
     [switch]$EnableAutostart,
     [switch]$InstallKodi,
+    [switch]$InstallElementum,
     [switch]$InstallAdminHotkeys,
     [switch]$LaunchAll,
     [switch]$OpenPearForLogin,
@@ -302,30 +303,25 @@ if ($EnableAutostart) {
     }
 }
 
-# 5. Optional Kodi addon & Elementum player installation
-if ($InstallKodi) {
+# 5. Optional Kodi + PiP + Elementum + TMDb Helper installation
+if ($InstallKodi -or $InstallElementum) {
+    $kodiInstaller = Join-Path $InstallRoot "install_kodi_stack.ps1"
     $kodiPayload = Join-Path $InstallRoot "kodi"
-    if ((Test-Path $KodiAppData) -and (Test-Path $kodiPayload)) {
-        $srcAddon = Join-Path $kodiPayload "script.obrazwobrazie"
-        $dstAddon = Join-Path $KodiAppData "addons\script.obrazwobrazie"
-        if (Test-Path $srcAddon) {
-            Write-Log "Installing Kodi addon script.obrazwobrazie -> $dstAddon"
-            if (-not $DryRun) {
-                New-Item -ItemType Directory -Force -Path $dstAddon | Out-Null
-                Copy-Item -Path (Join-Path $srcAddon "*") -Destination $dstAddon -Recurse -Force
-            }
+    if (Test-Path $kodiInstaller) {
+        Write-Log "Running Kodi stack installer (InstallKodi=$InstallKodi, InstallElementum=$InstallElementum)..."
+        $kp = @{
+            KodiPayloadDir = $kodiPayload
+            KodiAppData    = $KodiAppData
+            LogFile        = $logFile
         }
-        $srcPlayer = Join-Path $kodiPayload "players\elementum.json"
-        $dstPlayerDir = Join-Path $KodiAppData "userdata\addon_data\plugin.video.themoviedb.helper\players"
-        if (Test-Path $srcPlayer) {
-            Write-Log "Installing TMDb Helper Elementum player -> $dstPlayerDir\elementum.json"
-            if (-not $DryRun) {
-                New-Item -ItemType Directory -Force -Path $dstPlayerDir | Out-Null
-                Copy-Item -Path $srcPlayer -Destination (Join-Path $dstPlayerDir "elementum.json") -Force
-            }
-        }
+        if ($InstallDeps) { $kp["InstallKodiApp"] = $true }
+        if ($InstallKodi) { $kp["InstallPiP"] = $true }
+        if ($InstallElementum) { $kp["InstallElementum"] = $true }
+        if ($nodeExe) { $kp["NodeExe"] = $nodeExe }
+        if ($DryRun) { $kp["DryRun"] = $true }
+        & $kodiInstaller @kp
     } else {
-        Write-Log "Kodi profile directory ($KodiAppData) not found; skipping Kodi integration."
+        Write-Log "install_kodi_stack.ps1 missing at $kodiInstaller" "WARN"
     }
 }
 

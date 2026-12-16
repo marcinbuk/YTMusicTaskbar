@@ -1,0 +1,15 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetModuleHandleW
+CreateMutexW
+GetLastError
+GetCurrentProcess
+OpenProcess
+CloseHandle
+CreateFileW
+ReadFile
+CreateThread
+GetTickCount64
+GetCommandLineW
+ExpandEnvironmentStringsW
+ExitProcess

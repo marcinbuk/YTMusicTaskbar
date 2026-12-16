@@ -1,0 +1,12 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetModuleHandleW
+LoadLibraryW
+GetProcAddress
+GetProcessHeap
+HeapAlloc
+HeapFree
+CreateThread
+CloseHandle
+WaitForSingleObject
+Sleep

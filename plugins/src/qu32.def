@@ -1,0 +1,14 @@
+LIBRARY user32.dll
+EXPORTS
+SetForegroundWindow
+GetForegroundWindow
+GetClassNameW
+IsWindow
+IsWindowVisible
+IsIconic
+AllowSetForegroundWindow
+SendInput
+MapVirtualKeyW
+GetCursorPos
+GetWindowRect
+GetAsyncKeyState

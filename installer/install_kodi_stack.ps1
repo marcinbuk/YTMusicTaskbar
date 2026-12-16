@@ -1,0 +1,263 @@
+#Requires -Version 5.1
+<#
+.SYNOPSIS
+    Turnkey installer for the YTMusicTaskbar Kodi stack:
+      - Optionally installs Kodi via winget (XBMCFoundation.Kodi) if missing
+      - Installs custom Kodi Picture-in-Picture addon (script.obrazwobrazie)
+      - Enables Kodi JSON-RPC TCP (127.0.0.1:9090) in guisettings.xml
+      - Optionally downloads & installs official upstream Elementum (windows_x64),
+        Elementum Burst, ElementumOrg repository, TMDb Helper, and our elementum.json player
+      - Enables installed addons in Kodi's Addons33.db (via Node.js built-in sqlite)
+#>
+param(
+    [switch]$InstallKodiApp,
+    [switch]$InstallPiP,
+    [switch]$InstallElementum,
+    [string]$KodiPayloadDir = "",
+    [string]$KodiAppData = "$env:APPDATA\Kodi",
+    [string]$NodeExe = "",
+    [string]$LogFile = "",
+    [switch]$DryRun
+)
+
+$ErrorActionPreference = "Continue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+function Write-KLog {
+    param([string]$Msg, [string]$Level = "INFO")
+    $line = "$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') [KODI/$Level] $Msg"
+    if ($LogFile) {
+        Add-Content -Path $LogFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+    }
+    Write-Output $line
+}
+
+function Find-KodiExe {
+    $cands = @(
+        "$env:ProgramFiles\Kodi\kodi.exe",
+        "${env:ProgramFiles(x86)}\Kodi\kodi.exe",
+        "$env:LOCALAPPDATA\Programs\Kodi\kodi.exe"
+    )
+    foreach ($c in $cands) { if ($c -and (Test-Path $c)) { return $c } }
+    return $null
+}
+
+function Ensure-GuiSetting {
+    param([string]$GuiPath, [hashtable]$Settings)
+    if ($DryRun) {
+        Write-KLog "[DryRun] Would ensure guisettings.xml keys: $($Settings.Keys -join ', ')"
+        return
+    }
+    $userData = Split-Path -Parent $GuiPath
+    New-Item -ItemType Directory -Force -Path $userData | Out-Null
+
+    if (-not (Test-Path $GuiPath)) {
+        $items = foreach ($k in $Settings.Keys) { "    <setting id=`"$k`">$($Settings[$k])</setting>" }
+        $minimal = "<settings version=`"2`">`r`n" + ($items -join "`r`n") + "`r`n</settings>`r`n"
+        [System.IO.File]::WriteAllText($GuiPath, $minimal, [System.Text.UTF8Encoding]::new($false))
+        Write-KLog "Created initial guisettings.xml with JSON-RPC TCP enabled."
+        return
+    }
+
+    # Backup once before modifying
+    $bak = "$GuiPath.ytm.bak"
+    if (-not (Test-Path $bak)) {
+        Copy-Item -Path $GuiPath -Destination $bak -Force -ErrorAction SilentlyContinue
+    }
+
+    $xml = [System.IO.File]::ReadAllText($GuiPath, [System.Text.Encoding]::UTF8)
+    foreach ($k in $Settings.Keys) {
+        $v = [string]$Settings[$k]
+        $kEsc = [regex]::Escape($k)
+        $pat = "<setting\s+id=`"$kEsc`"[^>]*>.*?</setting>"
+        $rep = "<setting id=`"$k`">$v</setting>"
+        if ([regex]::IsMatch($xml, $pat)) {
+            $xml = [regex]::Replace($xml, $pat, $rep)
+        } elseif ($xml -match "</settings>") {
+            $xml = $xml -replace "</settings>", "    $rep`r`n</settings>"
+        }
+    }
+    [System.IO.File]::WriteAllText($GuiPath, $xml, [System.Text.UTF8Encoding]::new($false))
+    Write-KLog "Updated guisettings.xml ($($Settings.Keys -join ', '))."
+}
+
+function Install-GitHubKodiAddon {
+    param(
+        [string]$Repo,
+        [string]$AddonId,
+        [string]$AssetRegex,
+        [string]$AddonsDir
+    )
+    $dstDir = Join-Path $AddonsDir $AddonId
+    Write-KLog "Fetching latest release of $AddonId from github.com/$Repo..."
+    if ($DryRun) { return $true }
+
+    try {
+        $hdr = @{ "User-Agent" = "YTMusicTaskbar-KodiInstaller" }
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $hdr -TimeoutSec 20
+        $dlUrl = $null
+        if ($AssetRegex -and $rel.assets) {
+            $asset = $rel.assets | Where-Object { $_.name -match $AssetRegex } | Select-Object -First 1
+            if ($asset) { $dlUrl = $asset.browser_download_url }
+        }
+        if (-not $dlUrl -and $rel.assets) {
+            $asset = $rel.assets | Where-Object { $_.name -match '\.zip$' } | Select-Object -First 1
+            if ($asset) { $dlUrl = $asset.browser_download_url }
+        }
+        if (-not $dlUrl -and $rel.zipball_url) {
+            $dlUrl = $rel.zipball_url
+        }
+        if (-not $dlUrl) {
+            Write-KLog "No downloadable ZIP found for $AddonId ($Repo)." "WARN"
+            return $false
+        }
+
+        $tmpZip = Join-Path $env:TEMP "ytm_kodi_${AddonId}_$(Get-Random).zip"
+        $tmpExt = Join-Path $env:TEMP "ytm_kodi_${AddonId}_ext_$(Get-Random)"
+        try {
+            Invoke-WebRequest -Uri $dlUrl -OutFile $tmpZip -Headers $hdr -UseBasicParsing -TimeoutSec 90
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($tmpZip, $tmpExt)
+
+            # Locate the directory containing addon.xml
+            $addonXml = Get-ChildItem -Path $tmpExt -Recurse -Filter "addon.xml" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $addonXml) {
+                Write-KLog "Extracted archive for $AddonId does not contain addon.xml." "WARN"
+                return $false
+            }
+            $srcRoot = $addonXml.DirectoryName
+            New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
+            Copy-Item -Path (Join-Path $srcRoot "*") -Destination $dstDir -Recurse -Force
+            Write-KLog "Installed $AddonId ($($rel.tag_name)) -> $dstDir"
+            return $true
+        } finally {
+            Remove-Item -Path $tmpZip -Force -ErrorAction SilentlyContinue
+            Remove-Item -Path $tmpExt -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } catch {
+        Write-KLog "Could not install $AddonId from $Repo : $($_.Exception.Message)" "WARN"
+        return $false
+    }
+}
+
+function Enable-KodiAddonsInDb {
+    param([string]$DbPath, [string[]]$AddonIds, [string]$NodePath)
+    if ($DryRun -or -not (Test-Path $DbPath) -or -not $NodePath -or -not (Test-Path $NodePath)) { return }
+    # Only run when Kodi is not locking the DB
+    if (Get-Process -Name "kodi" -ErrorAction SilentlyContinue) {
+        Write-KLog "Kodi is currently running; skipping direct Addons33.db enable (enable addons in Kodi UI if prompted)."
+        return
+    }
+    $idsJson = ($AddonIds | ConvertTo-Json -Compress)
+    $js = @"
+import { DatabaseSync } from 'node:sqlite';
+const db = new DatabaseSync(process.argv[1]);
+const ids = JSON.parse(process.argv[2]);
+const upd = db.prepare('UPDATE installed SET enabled = 1 WHERE addonID = ?');
+for (const id of ids) { try { upd.run(id); } catch {} }
+db.close();
+"@
+    try {
+        & $NodePath --input-type=module -e $js $DbPath $idsJson 2>$null | Out-Null
+        Write-KLog "Enabled installed addons in Addons33.db: $($AddonIds -join ', ')"
+    } catch {
+        Write-KLog "Addons33.db update skipped: $($_.Exception.Message)" "WARN"
+    }
+}
+
+# 1. Optionally install Kodi desktop app via winget if not present
+$kodiExe = Find-KodiExe
+if ($InstallKodiApp -and -not $kodiExe) {
+    $wg = $null
+    try { $wg = Get-Command winget.exe -ErrorAction SilentlyContinue } catch {}
+    if ($wg) {
+        Write-KLog "Installing Kodi (XBMCFoundation.Kodi) via winget..."
+        if (-not $DryRun) {
+            $p = Start-Process -FilePath $wg.Source -ArgumentList @(
+                "install", "--id", "XBMCFoundation.Kodi", "-e",
+                "--silent", "--accept-package-agreements", "--accept-source-agreements", "--disable-interactivity"
+            ) -Wait -PassThru -NoNewWindow
+            Write-KLog "winget Kodi exit code: $($p.ExitCode)"
+        }
+        $kodiExe = Find-KodiExe
+    } else {
+        Write-KLog "winget unavailable; skipping automatic Kodi installation." "WARN"
+    }
+} elseif ($kodiExe) {
+    Write-KLog "Kodi found: $kodiExe"
+}
+
+$addonsDir = Join-Path $KodiAppData "addons"
+$userDataDir = Join-Path $KodiAppData "userdata"
+if (-not $DryRun) {
+    New-Item -ItemType Directory -Force -Path $addonsDir, $userDataDir | Out-Null
+}
+
+$installedAddonIds = New-Object System.Collections.Generic.List[string]
+
+# 2. Install bundled Kodi Picture-in-Picture addon (script.obrazwobrazie)
+if ($InstallPiP) {
+    if (-not $KodiPayloadDir) {
+        $KodiPayloadDir = Join-Path (Split-Path -Parent $PSScriptRoot) "kodi"
+    }
+    $srcAddon = Join-Path $KodiPayloadDir "script.obrazwobrazie"
+    $dstAddon = Join-Path $addonsDir "script.obrazwobrazie"
+    if (Test-Path $srcAddon) {
+        Write-KLog "Installing Kodi PiP addon script.obrazwobrazie -> $dstAddon"
+        if (-not $DryRun) {
+            New-Item -ItemType Directory -Force -Path $dstAddon | Out-Null
+            Copy-Item -Path (Join-Path $srcAddon "*") -Destination $dstAddon -Recurse -Force
+        }
+        $installedAddonIds.Add("script.obrazwobrazie")
+    } else {
+        Write-KLog "script.obrazwobrazie payload not found at $srcAddon" "WARN"
+    }
+
+    # Enable Kodi JSON-RPC TCP (127.0.0.1:9090) & Unknown Sources so PiP + taskbar controls work immediately
+    Ensure-GuiSetting -GuiPath (Join-Path $userDataDir "guisettings.xml") -Settings @{
+        "services.esenabled"       = "true"
+        "services.esallinterfaces" = "true"
+        "addons.unknownsources"    = "true"
+    }
+}
+
+# 3. Optionally install Elementum + Elementum Burst + ElementumOrg repo + TMDb Helper + elementum.json player
+if ($InstallElementum) {
+    $upstream = @(
+        @{ Repo = "ElementumOrg/repository.elementumorg";        Id = "repository.elementumorg";        Regex = '\.zip$' },
+        @{ Repo = "elgatito/plugin.video.elementum";             Id = "plugin.video.elementum";         Regex = 'windows_x64\.zip$' },
+        @{ Repo = "elgatito/script.elementum.burst";             Id = "script.elementum.burst";         Regex = '\.zip$' },
+        @{ Repo = "jurialmunkey/plugin.video.themoviedb.helper"; Id = "plugin.video.themoviedb.helper"; Regex = '\.zip$' }
+    )
+    foreach ($u in $upstream) {
+        $existing = Join-Path $addonsDir $u.Id
+        if (Test-Path (Join-Path $existing "addon.xml")) {
+            Write-KLog "$($u.Id) is already installed; keeping existing installation."
+            $installedAddonIds.Add($u.Id)
+        } else {
+            if (Install-GitHubKodiAddon -Repo $u.Repo -AddonId $u.Id -AssetRegex $u.Regex -AddonsDir $addonsDir) {
+                $installedAddonIds.Add($u.Id)
+            }
+        }
+    }
+
+    # Install custom Elementum player for TMDb Helper
+    $srcPlayer = Join-Path $KodiPayloadDir "players\elementum.json"
+    $dstPlayerDir = Join-Path $userDataDir "addon_data\plugin.video.themoviedb.helper\players"
+    if (Test-Path $srcPlayer) {
+        Write-KLog "Installing TMDb Helper Elementum player -> $dstPlayerDir\elementum.json"
+        if (-not $DryRun) {
+            New-Item -ItemType Directory -Force -Path $dstPlayerDir | Out-Null
+            Copy-Item -Path $srcPlayer -Destination (Join-Path $dstPlayerDir "elementum.json") -Force
+        }
+    }
+}
+
+# 4. Enable installed addons in Kodi Addons33.db (if DB already exists)
+if ($installedAddonIds.Count -gt 0) {
+    $dbPath = Join-Path $userDataDir "Database\Addons33.db"
+    Enable-KodiAddonsInDb -DbPath $dbPath -AddonIds $installedAddonIds.ToArray() -NodePath $NodeExe
+}
+
+Write-KLog "Kodi stack setup finished."
+exit 0

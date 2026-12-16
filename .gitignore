@@ -29,3 +29,5 @@ app.asar
 app.asar.patched
 app.asar.orig
 *.tmp
+*.obj
+*.lib

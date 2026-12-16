@@ -11,7 +11,7 @@
 ; =============================================================================
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.2.0"
+  #define MyAppVersion "2.3.0"
 #endif
 
 ; Once published on Chrome Web Store or Microsoft Edge Add-ons, paste the store URL here
@@ -65,8 +65,10 @@ polish.CompPear=Skonfiguruj i spatchuj YouTube Music (Pear Desktop) do pracy w t
 english.CompPear=Configure and patch YouTube Music (Pear Desktop) for hidden mode, playlists and shuffle
 polish.CompAutostart=Uruchamiaj mostek automatycznie wraz ze startem Windows
 english.CompAutostart=Start the background bridge automatically with Windows
-polish.CompKodi=Integracja z Kodi: dodatek Obraz w obrazie (PiP) oraz player Elementum
-english.CompKodi=Kodi integration: Picture-in-Picture addon and Elementum player
+polish.CompKodi=Kodi + dodatek Obraz w obrazie (PiP) i integracja z paskiem zadań (doinstaluje Kodi jeśli brak)
+english.CompKodi=Kodi + Picture-in-Picture (PiP) addon and taskbar integration (installs Kodi if missing)
+polish.CompElementum=Elementum + Elementum Burst + TMDb Helper + player Elementum dla Kodi
+english.CompElementum=Elementum + Elementum Burst + TMDb Helper + Elementum player for Kodi
 polish.CompHotkeys=Skróty Page Up / Page Down także w grach uruchamianych jako Administrator (wymaga UAC)
 english.CompHotkeys=Page Up / Page Down hotkeys inside Administrator / anti-cheat games (prompts UAC)
 polish.StatusConfig=Konfigurowanie wymagań, tapet, Pear Desktop, mostka i uruchamianie widżetu Rainmeter...
@@ -110,6 +112,7 @@ Name: "deps"; Description: "{cm:CompDeps}"; Types: full compact
 Name: "pear"; Description: "{cm:CompPear}"; Types: full compact
 Name: "autostart"; Description: "{cm:CompAutostart}"; Types: full compact
 Name: "kodi"; Description: "{cm:CompKodi}"; Types: full
+Name: "kodi\elementum"; Description: "{cm:CompElementum}"; Types: full
 Name: "adminhotkeys"; Description: "{cm:CompHotkeys}"; Types: custom
 
 [Files]
@@ -117,8 +120,10 @@ Name: "adminhotkeys"; Description: "{cm:CompHotkeys}"; Types: custom
 Source: "..\skin\*"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar"; Excludes: "@Resources\Settings.inc,@Resources\KodiData.inc"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\skin\@Resources\Settings.inc"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources"; Flags: onlyifdoesntexist
 
-; Bridge scripts, Pear Desktop ASAR patcher, wallpaper helper, and launchers
+; Bridge scripts, Pear Desktop ASAR patcher, wallpaper helper, auto-updater, bug reporter, and launchers
 Source: "..\bridge\*"; DestDir: "{userappdata}\Rainmeter"; Excludes: "*.log,*.bak,*.tmp,ytm_history.json,ytm_kodi_history.json,ytm_startup_state.json,ytm_extras_state.json"; Flags: ignoreversion
+Source: "..\version.json"; DestDir: "{userappdata}\Rainmeter"; Flags: ignoreversion
+Source: "..\version.json"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Custom Rainmeter 64-bit plugins
 Source: "..\plugins\*.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"; Flags: ignoreversion
@@ -134,20 +139,25 @@ Source: "..\wallpapers\*"; DestDir: "{app}\wallpapers"; Excludes: "cache\*,audit
 ; Standalone publishable browser extension (kept locally for easy unpacked install / offline fallback)
 Source: "..\extension\ytmusic-taskbar-bridge\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-; Optional Kodi Picture-in-Picture addon & TMDb Helper Elementum player
-Source: "..\kodi\*"; DestDir: "{app}\kodi"; Components: kodi; Flags: ignoreversion recursesubdirs createallsubdirs
+; Bundled Kodi Picture-in-Picture addon & TMDb Helper Elementum player (kept available for one-click Kodi setup anytime)
+Source: "..\kodi\*"; DestDir: "{app}\kodi"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Installer scripts, icons & documentation
 Source: "post_install.ps1"; DestDir: "{app}"; Flags: ignoreversion
+Source: "install_kodi_stack.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "uninstall_cleanup.ps1"; DestDir: "{app}"; Flags: ignoreversion
 Source: "extension_setup.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "assets\ytmusic-taskbar.ico"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#MyAppName}\Odśwież mostek i widżet"; Filename: "{userappdata}\Rainmeter\OdswiezMostek.cmd"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\Studio Tapet (Tapety z Watchlisty)"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_wall_tool.ps1"" -Action OpenStudio"; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\Sprawdź aktualizacje"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\Zgłoś błąd (Wyślij logi)"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\Zainstaluj lub napraw Kodi + PiP + Elementum"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\Ustawienia widżetu (Settings.inc)"; Filename: "notepad.exe"; Parameters: """{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc"""
 Name: "{userprograms}\{#MyAppName}\Rozszerzenie przeglądarki"; Filename: "{app}\extension_setup.html"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\Odinstaluj {#MyAppName}"; Filename: "{uninstallexe}"
@@ -456,6 +466,8 @@ begin
     Args := Args + ' -EnableAutostart';
   if WizardIsComponentSelected('kodi') then
     Args := Args + ' -InstallKodi';
+  if WizardIsComponentSelected('kodi\elementum') then
+    Args := Args + ' -InstallElementum';
   if WizardIsComponentSelected('adminhotkeys') then
     Args := Args + ' -InstallAdminHotkeys';
   Result := Args;

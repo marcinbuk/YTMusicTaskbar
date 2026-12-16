@@ -1,0 +1,26 @@
+LIBRARY gdiplus.dll
+EXPORTS
+GdiplusStartup
+GdiplusShutdown
+GdipLoadImageFromFile
+GdipGetImageWidth
+GdipGetImageHeight
+GdipBitmapGetPixel
+GdipCreateBitmapFromScan0
+GdipGetImageGraphicsContext
+GdipSetInterpolationMode
+GdipSetSmoothingMode
+GdipSetPixelOffsetMode
+GdipCreateImageAttributes
+GdipSetImageAttributesWrapMode
+GdipDisposeImageAttributes
+GdipDrawImageRectRectI
+GdipCreateSolidFill
+GdipFillRectangleI
+GdipCreatePen1
+GdipDrawRectangleI
+GdipDeleteBrush
+GdipDeletePen
+GdipDeleteGraphics
+GdipDisposeImage
+GdipSaveImageToFile

@@ -4,7 +4,7 @@
     Builds the browser extension ZIP and the one-file Inno Setup Windows installer (YTMusicTaskbar-Setup.exe).
 #>
 param(
-    [string]$Version = "2.2.0",
+    [string]$Version = "2.3.0",
     [string]$ExtStoreUrl = "",
     [switch]$SkipWebNowPlayingDownload
 )

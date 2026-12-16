@@ -1,0 +1,26 @@
+name: Zgłoś błąd / Wyślij logi
+description: Zgłoś problem z YTMusicTaskbar (logi z menu PPM widżetu -> Report Bug / Send Logs)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Dziękujemy za zgłoszenie! Jeśli użyłeś opcji **Report Bug / Send Logs...** z menu PPM widżetu, zanonimizowane logi są już w schowku (`Ctrl+V`) oraz w pliku `YTMusicTaskbar-Logs-*.zip` na Pulpicie (możesz go przeciągnąć do pola poniżej).
+  - type: textarea
+    id: description
+    attributes:
+      label: Co się wydarzyło?
+      description: Krótko opisz, co nie działa i kiedy problem występuje.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Wersja YTMusicTaskbar
+      placeholder: np. v2.3.0
+  - type: textarea
+    id: logs
+    attributes:
+      label: Zanonimizowane logi diagnostyczne
+      description: Wklej logi ze schowka lub przeciągnij plik YTMusicTaskbar-Logs-*.zip.
+      render: text

@@ -267,6 +267,100 @@ async function fetchImgBytes(url) {
   }
 }
 
+// --- 3b. Unified version, Pear API health / stale-data tracking & bounded backoff retries ---
+function readAppVersion() {
+  const selfDir = path.dirname(fileURLToPath(import.meta.url));
+  for (const cand of [
+    path.join(selfDir, "version.json"),
+    path.join(process.env.LOCALAPPDATA || "", "YTMusicTaskbar", "version.json"),
+  ]) {
+    try {
+      if (cand && fs.existsSync(cand)) {
+        const j = JSON.parse(fs.readFileSync(cand, "utf8"));
+        if (j?.version) return String(j.version);
+      }
+    } catch {}
+  }
+  return "2.3.0";
+}
+const APP_VERSION = readAppVersion();
+
+const pearHealth = {
+  consecutiveFailures: 0,
+  totalFailures: 0,
+  lastOkAt: 0,
+  lastErrorAt: 0,
+  lastError: "",
+  lastErrorPath: "",
+  stale: { queue: false, playlists: false, liked: false, likeState: false },
+  lastStaleNoteAt: 0,
+};
+
+function anyPearStale() {
+  const s = pearHealth.stale;
+  return Boolean(s.queue || s.playlists || s.liked || s.likeState);
+}
+
+function sendQueueNote(text, ms = 3500) {
+  try {
+    if (qWs && qWs.open) qWs.sendText(`NOTE ${ms} ${cleanField(text)}`);
+  } catch {}
+}
+
+function markPearStale(kind, reason = "") {
+  const wasStale = anyPearStale();
+  pearHealth.stale[kind] = true;
+  pearHealth.consecutiveFailures++;
+  pearHealth.totalFailures++;
+  pearHealth.lastErrorAt = Date.now();
+  pearHealth.lastError = String(reason || "connection error").slice(0, 140);
+  pearHealth.lastErrorPath = kind;
+  const now = Date.now();
+  if (!wasStale || now - pearHealth.lastStaleNoteAt > 15000) {
+    pearHealth.lastStaleNoteAt = now;
+    sendQueueNote("Cached data — reconnecting to YouTube Music…", 4500);
+  }
+}
+
+function markPearFresh(kind) {
+  const wasAnyStale = anyPearStale();
+  pearHealth.stale[kind] = false;
+  pearHealth.consecutiveFailures = 0;
+  pearHealth.lastOkAt = Date.now();
+  if (wasAnyStale && !anyPearStale()) {
+    logLine(`pear API recovered (${kind})`);
+    sendQueueNote("YouTube Music reconnected", 2000);
+  }
+}
+
+async function pearFetchRetry(reqPath, method = "GET", body = null, timeoutMs = 4500, maxRetries = 2, baseDelayMs = 450) {
+  let last = { ok: false, status: 0, error: "not attempted" };
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (attempt > 0) {
+      if (!state.pearAlive) break;
+      const delay = Math.round(baseDelayMs * Math.pow(2, attempt - 1) + Math.random() * 180);
+      await sleep(delay);
+      if (!state.pearAlive) break;
+    }
+    last = await pearFetch(reqPath, method, body, timeoutMs);
+    if (last.ok) {
+      pearHealth.consecutiveFailures = 0;
+      pearHealth.lastOkAt = Date.now();
+      return last;
+    }
+    // Never retry 4xx (e.g. 404 on unpatched Pear)
+    if (last.status >= 400 && last.status < 500) return last;
+  }
+  return last;
+}
+
+process.on("uncaughtException", (err) => {
+  logLine(`FATAL uncaughtException: ${err?.stack || err?.message || err}`);
+});
+process.on("unhandledRejection", (reason) => {
+  logLine(`WARN unhandledRejection: ${reason?.stack || reason?.message || reason}`);
+});
+
 async function pearFetch(path, method = "GET", body = null, timeoutMs = 4500) {
   const ac = new AbortController();
   const tm = setTimeout(() => ac.abort(), timeoutMs);
@@ -1032,8 +1126,9 @@ async function syncQueue(forceSend = false) {
   let canExpand = false;
   let expKey = "";
 
-  const lite = await pearFetch("/api/v1/queue-lite", "GET", null, 8000);
+  const lite = await pearFetchRetry("/api/v1/queue-lite", "GET", null, 8000, 2, 450);
   if (lite.ok && lite.data && Array.isArray(lite.data.items)) {
+    markPearFresh("queue");
     // Immediate correction for false "playing" at 0:00 while startup autoplay-guard keeps <video> paused (startup window only!)
     if (Date.now() - state.pearUpMs < 25000 && lite.data.videoPaused === true && state.playState === 0 && (Number(lite.data.videoTime) || 0) < 0.5) {
       state.playState = 1;
@@ -1068,8 +1163,12 @@ async function syncQueue(forceSend = false) {
     );
   } else if (lite.status === 404) {
     // Only fall back to legacy /api/v1/queue on genuinely unpatched Pear Desktop (HTTP 404), NEVER on timeout/error!
-    const res = await pearFetch("/api/v1/queue", "GET", null, 8000);
-    if (!res.ok || !res.data) return;
+    const res = await pearFetchRetry("/api/v1/queue", "GET", null, 8000, 1, 500);
+    if (!res.ok || !res.data) {
+      markPearStale("queue", res.error || `HTTP ${res.status}`);
+      return;
+    }
+    markPearFresh("queue");
     const rawItems = Array.isArray(res.data.items) ? res.data.items : [];
     for (let i = 0; i < rawItems.length && items.length < MAX_QUEUE_ITEMS; i++) {
       const x = rawItems[i];
@@ -1083,6 +1182,7 @@ async function syncQueue(forceSend = false) {
       items.push({ idx: i, vid: String(r.videoId || ""), sel: Boolean(r.selected), dur, title, artist, cover });
     }
   } else {
+    markPearStale("queue", lite.error || `HTTP ${lite.status}`);
     return;
   }
 
@@ -1130,8 +1230,12 @@ async function syncPlaylists(force = false) {
   if (!force && plLastItems.length > 0 && Date.now() - plLastFetchMs < 30000) return;
   plInFlight = true;
   try {
-    const res = await pearFetch("/api/v1/playlists", "GET", null, 20000);
-    if (!res.ok || !res.data || !Array.isArray(res.data.mine) || !Array.isArray(res.data.yt)) return;
+    const res = await pearFetchRetry("/api/v1/playlists", "GET", null, 20000, 2, 600);
+    if (!res.ok || !res.data || !Array.isArray(res.data.mine) || !Array.isArray(res.data.yt)) {
+      markPearStale("playlists", res.error || `HTTP ${res.status}`);
+      return;
+    }
+    markPearFresh("playlists");
     const mine = res.data.mine;
     const yt = res.data.yt;
     const out = [];
@@ -1178,8 +1282,12 @@ async function syncLikedSongs(force = false) {
   likedInFlight = true;
   likedLastTryMs = Date.now();
   try {
-    const res = await pearFetch(force ? "/api/v1/liked-songs?force=1" : "/api/v1/liked-songs", "GET", null, 45000);
-    if (!res.ok || !res.data || res.data.ok === false || !Array.isArray(res.data.items)) return;
+    const res = await pearFetchRetry(force ? "/api/v1/liked-songs?force=1" : "/api/v1/liked-songs", "GET", null, 45000, 2, 800);
+    if (!res.ok || !res.data || res.data.ok === false || !Array.isArray(res.data.items)) {
+      markPearStale("liked", res.error || `HTTP ${res.status}`);
+      return;
+    }
+    markPearFresh("liked");
     const raw = res.data.items;
     const out = [];
     for (let i = 0; i < raw.length && out.length < MAX_QUEUE_ITEMS; i++) {
@@ -1297,8 +1405,12 @@ async function syncSong() {
 
 async function syncLikeState() {
   if (!state.pearAlive) return;
-  const res = await pearFetch("/api/v1/like-state");
-  if (!res.ok || !res.data) return;
+  const res = await pearFetchRetry("/api/v1/like-state", "GET", null, 4500, 1, 400);
+  if (!res.ok || !res.data) {
+    markPearStale("likeState", res.error || `HTTP ${res.status}`);
+    return;
+  }
+  markPearFresh("likeState");
   const st = res.data.state;
   const rating = st === "LIKE" ? 5 : st === "DISLIKE" ? 1 : 0;
   if (rating !== state.rating) {
@@ -2239,7 +2351,18 @@ async function handleCtlRequest(req, res) {
 function bridgeStatus() {
   return {
     pid: process.pid,
+    version: APP_VERSION,
     pear: { alive: state.pearAlive, title: state.title, artist: state.artist, state: state.playState, inWidget: state.addedToWnp, activeAt: state.activeAt },
+    pearHealth: {
+      stale: anyPearStale(),
+      staleEndpoints: { ...pearHealth.stale },
+      consecutiveFailures: pearHealth.consecutiveFailures,
+      totalFailures: pearHealth.totalFailures,
+      lastOkAt: pearHealth.lastOkAt,
+      lastErrorAt: pearHealth.lastErrorAt,
+      lastError: pearHealth.lastError,
+      lastErrorPath: pearHealth.lastErrorPath,
+    },
     kodi: {
       alive: kodi.alive,
       version: kodi.version,
@@ -5675,5 +5798,43 @@ fs.watchFile(EXTRAS_FILE, { interval: 3000, persistent: false }, (cur) => {
     else logLine("ytm_extras.mjs changed but does not parse - keeping the running copy");
   }, 1500);
 });
+
+// --- 15. Background Auto-Update check (opt-out via AutoUpdate=Off in Settings.inc) ---
+function readAutoUpdateMode() {
+  const sf = process.env.YTM_SETTINGS_INC || path.join(SKIN_DIR, "@Resources", "Settings.inc");
+  try {
+    if (!fs.existsSync(sf)) return "Auto";
+    const buf = fs.readFileSync(sf);
+    const txt = (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe)
+      ? buf.subarray(2).toString("utf16le")
+      : buf.toString("utf8");
+    const m = txt.match(/^\s*AutoUpdate\s*=\s*([^\r\n;]+)/im);
+    const v = m ? m[1].trim() : "Auto";
+    return /^(Auto|Prompt|Off)$/i.test(v) ? v : "Auto";
+  } catch {
+    return "Auto";
+  }
+}
+
+function triggerBackgroundUpdateCheck() {
+  if (process.env.YTM_DISABLE_AUTOUPDATE === "1") return;
+  const mode = readAutoUpdateMode();
+  if (/^off$/i.test(mode)) return;
+  const updater = path.join(path.dirname(SELF_FILE), "ytm_updater.ps1");
+  if (!fs.existsSync(updater)) return;
+  try {
+    const child = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", updater, "-Mode", mode, "-SilentCheck"],
+      { detached: true, stdio: "ignore", windowsHide: true }
+    );
+    child.unref();
+  } catch {}
+}
+
+if (process.env.YTM_DISABLE_AUTOUPDATE !== "1") {
+  setTimeout(triggerBackgroundUpdateCheck, 60000).unref();
+  setInterval(triggerBackgroundUpdateCheck, 12 * 3600 * 1000).unref();
+}
 
 connectPearWs();

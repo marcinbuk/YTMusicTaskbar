@@ -53,61 +53,34 @@ CloseApplications=no
 RestartApplications=no
 
 [Languages]
-Name: "polish"; MessagesFile: "compiler:Languages\Polish.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [CustomMessages]
-polish.CompCore=Widżet paska zadań Rainmeter, mostek i wtyczki (wymagane)
 english.CompCore=Rainmeter taskbar widget, bridge and plugins (required)
-polish.CompDeps=Automatycznie doinstaluj brakujące wymagania przez winget (Rainmeter, Node.js, YouTube Music)
 english.CompDeps=Automatically install missing prerequisites via winget (Rainmeter, Node.js, YouTube Music)
-polish.CompPear=Skonfiguruj i spatchuj YouTube Music (Pear Desktop) do pracy w tle, playlist i shuffle
 english.CompPear=Set up Pear Desktop for background playback, playlists, and shuffle
-polish.CompAutostart=Uruchamiaj mostek automatycznie wraz ze startem Windows
 english.CompAutostart=Start the background bridge when Windows starts
-polish.CompKodi=Kodi + dodatek Obraz w obrazie (PiP) i integracja z paskiem zadań (doinstaluje Kodi jeśli brak)
 english.CompKodi=Kodi + Picture-in-Picture (PiP) addon and taskbar integration (installs Kodi if missing)
-polish.CompElementum=Elementum + Elementum Burst + TMDb Helper + player Elementum dla Kodi
 english.CompElementum=Elementum + Elementum Burst + TMDb Helper + Elementum player for Kodi
-polish.CompHotkeys=Skróty Page Up / Page Down także w grach uruchamianych jako Administrator (wymaga UAC)
 english.CompHotkeys=Enable Page Up / Page Down media keys in games running as administrator (requires UAC)
-polish.StatusConfig=Konfigurowanie wymagań, tapety, Pear Desktop, mostka i uruchamianie widżetu Rainmeter...
 english.StatusConfig=Setting up prerequisites, cover-art wallpaper, Pear Desktop, the bridge, and Rainmeter...
-polish.RunExtSetup=Otwórz instrukcję dodania rozszerzenia przeglądarki (YouTube, Spotify, Twitch, Kick, PiP)
 english.RunExtSetup=Set up the YTMusicTaskbar browser extension (optional)
-polish.RunExtStore=Zainstaluj rozszerzenie YTMusicTaskbar Bridge ze sklepu przeglądarki
 english.RunExtStore=Get YTMusicTaskbar Bridge from your browser’s extension store
-polish.RunSettings=Otwórz plik ustawień widżetu (Settings.inc)
 english.RunSettings=Open widget settings file (Settings.inc)
-polish.StartRefresh=Odśwież mostek i widżet
 english.StartRefresh=Refresh bridge and widget
-polish.StartUpdates=Sprawdź aktualizacje
 english.StartUpdates=Check for updates
-polish.StartReport=Zgłoś błąd (Wyślij logi)
 english.StartReport=Report a bug (send logs)
-polish.StartKodi=Zainstaluj lub napraw Kodi + PiP + Elementum
 english.StartKodi=Install or repair Kodi + PiP + Elementum
-polish.StartWidgetSettings=Ustawienia widżetu (Settings.inc)
 english.StartWidgetSettings=Widget settings (Settings.inc)
-polish.StartExtension=Rozszerzenie przeglądarki
 english.StartExtension=Browser extension setup
-polish.StartUninstall=Odinstaluj YTMusicTaskbar
 english.StartUninstall=Uninstall YTMusicTaskbar
-polish.WallPageTitle=Tapeta z okładek i miniatur
 english.WallPageTitle=Cover & Thumbnail Desktop Wallpaper
-polish.WallPageDesc=Wybierz, jak ma wyglądać tapeta pulpitu Windows podczas słuchania muzyki oraz oglądania filmów i streamów.
 english.WallPageDesc=Choose how the Windows desktop wallpaper behaves while playing music, videos, or live streams.
-polish.WallModeLbl=Styl tapety podczas odtwarzania (okładki piosenek, miniatury YouTube / Kodi / Netflix / Twitch / Kick):
 english.WallModeLbl=Desktop wallpaper style while playing (song covers, YouTube / Kodi / Netflix / Twitch / Kick thumbnails):
-polish.WallModeAmbient=Ambient — rozmyte tło dopasowane do kolorów + okładka / miniatura na środku (zalecane)
 english.WallModeAmbient=Ambient — blurred ambient backdrop + crisp cover / thumbnail in center (recommended)
-polish.WallModeCenter=Center — czysta okładka / miniatura na ciemnym tle
 english.WallModeCenter=Center — clean uncropped cover / thumbnail on dark background
-polish.WallModeFill=Fill — okładka / miniatura wypełnia cały ekran
 english.WallModeFill=Fill — cover / thumbnail fills the entire screen
-polish.WallModeOff=Off — wyłączone (zostawia standardową tapetę Windows)
 english.WallModeOff=Off — disabled (keeps your regular Windows wallpaper)
-polish.WallHint=Po zatrzymaniu lub zapauzowaniu odtwarzania automatycznie wraca Twoja zwykła tapeta Windows. W każdej chwili możesz szybko włączyć lub wyłączyć tapetę z okładki klikając PPM na widżet → „Cover Art Wallpaper: On / Off”.
 english.WallHint=When playback pauses or stops, your regular Windows wallpaper is automatically restored. You can toggle it anytime via right-click on the widget → "Cover Art Wallpaper: On / Off".
 
 [Components]

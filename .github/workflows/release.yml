@@ -11,9 +11,9 @@ on:
         required: true
         default: "2.1.0"
       ext_store_url:
-        description: "Optional Chrome Web Store / Edge Add-ons URL for YTMusicTaskbar Bridge"
+        description: "Chrome Web Store listing for YTMusicTaskbar Bridge"
         required: false
-        default: ""
+        default: "https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak"
 
 permissions:
   contents: write

@@ -28,13 +28,7 @@ No YTMusicTaskbar account, cloud sync, or telemetry. Playback and preferences st
 
 ## Browser extension
 
-The extension is optional. Install it if you want the widget to control media playing in supported browser tabs, show browser playback details, or use browser Picture-in-Picture controls.
-
-Until YTMusicTaskbar Bridge is available in the Chrome Web Store or Microsoft Edge Add-ons, load it in developer mode:
-
-1. Open `chrome://extensions` in Chrome, Brave, or Opera, or `edge://extensions` in Edge.
-2. Turn on **Developer mode**, then choose **Load unpacked**.
-3. Select the `extension` folder inside your YTMusicTaskbar installation. The installer also opens a short [setup guide](installer/extension_setup.html).
+Install the optional [YTMusicTaskbar Bridge extension from the Chrome Web Store](https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak) to control media in supported browser tabs and use browser Picture-in-Picture controls.
 
 The extension runs only on the media sites listed in its manifest. See the [privacy policy](PRIVACY.md) for details.
 

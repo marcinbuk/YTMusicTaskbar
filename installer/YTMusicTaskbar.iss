@@ -14,10 +14,9 @@
   #define MyAppVersion "2.3.2"
 #endif
 
-; Once published on Chrome Web Store or Microsoft Edge Add-ons, paste the store URL here
-; so the installer Finish page opens the store listing directly instead of the local guide:
+; The installer opens the published Chrome Web Store listing after setup.
 #ifndef ExtStoreUrl
-  #define ExtStoreUrl ""
+  #define ExtStoreUrl "https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak"
 #endif
 
 #define MyAppName "YTMusicTaskbar"
@@ -64,15 +63,15 @@ english.CompKodi=Kodi + Picture-in-Picture (PiP) addon and taskbar integration (
 english.CompElementum=Elementum + Elementum Burst + TMDb Helper + Elementum player for Kodi
 english.CompHotkeys=Enable Page Up / Page Down media keys in games running as administrator (requires UAC)
 english.StatusConfig=Setting up prerequisites, cover-art wallpaper, Pear Desktop, the bridge, and Rainmeter...
-english.RunExtSetup=Set up the YTMusicTaskbar browser extension (optional)
-english.RunExtStore=Get YTMusicTaskbar Bridge from your browser’s extension store
+english.RunExtSetup=Install YTMusicTaskbar Bridge from the Chrome Web Store (optional)
+english.RunExtStore=Get YTMusicTaskbar Bridge from the Chrome Web Store
 english.RunSettings=Open widget settings file (Settings.inc)
 english.StartRefresh=Refresh bridge and widget
 english.StartUpdates=Check for updates
 english.StartReport=Report a bug (send logs)
 english.StartKodi=Install or repair Kodi + PiP + Elementum
 english.StartWidgetSettings=Widget settings (Settings.inc)
-english.StartExtension=Browser extension setup
+english.StartExtension=Get the browser extension
 english.StartUninstall=Uninstall YTMusicTaskbar
 english.WallPageTitle=Cover & Thumbnail Desktop Wallpaper
 english.WallPageDesc=Choose how the Windows desktop wallpaper behaves while playing music, videos, or live streams.

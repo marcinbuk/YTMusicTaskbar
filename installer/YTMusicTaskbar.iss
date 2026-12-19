@@ -11,7 +11,7 @@
 ; =============================================================================
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.3.2"
+  #define MyAppVersion "2.4.0"
 #endif
 
 ; The installer opens the published Chrome Web Store listing after setup.
@@ -119,6 +119,11 @@ Type: files; Name: "{userappdata}\Rainmeter\Plugins\TaskbarTop6.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMKeySkip.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue22.dll"
 
+[UninstallDelete]
+; Song lyrics the bridge saved while you listened
+Type: filesandordirs; Name: "{userappdata}\Rainmeter\ytm_lyrics"
+Type: files; Name: "{userappdata}\Rainmeter\ytm_lyrics_now.txt"
+
 [Files]
 ; Rainmeter skin (preserve the user's Settings.inc and Local.inc on upgrades!)
 Source: "..\skin\*"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar"; Excludes: "@Resources\Settings.inc,@Resources\Local.inc,@Resources\Local,@Resources\KodiData.inc"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -126,7 +131,7 @@ Source: "..\skin\@Resources\Settings.inc"; DestDir: "{userdocs}\Rainmeter\Skins\
 Source: "..\skin\@Resources\Local.inc"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources"; Flags: onlyifdoesntexist
 
 ; Bridge scripts, Pear Desktop ASAR patcher, wallpaper helper, auto-updater, bug reporter, and launchers
-Source: "..\bridge\*"; DestDir: "{userappdata}\Rainmeter"; Excludes: "*.log,*.bak,*.tmp,ytm_history.json,ytm_kodi_history.json,ytm_startup_state.json,ytm_extras_state.json"; Flags: ignoreversion
+Source: "..\bridge\*"; DestDir: "{userappdata}\Rainmeter"; Excludes: "*.log,*.bak,*.tmp,ytm_history.json,ytm_kodi_history.json,ytm_startup_state.json,ytm_extras_state.json,ytm_lyrics_now.txt"; Flags: ignoreversion
 Source: "..\version.json"; DestDir: "{userappdata}\Rainmeter"; Flags: ignoreversion
 Source: "..\version.json"; DestDir: "{app}"; Flags: ignoreversion
 

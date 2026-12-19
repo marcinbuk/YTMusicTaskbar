@@ -12,58 +12,97 @@
       <img src="icons/icon-48.png" alt="YTMusicTaskbar Bridge" class="logo" width="28" height="28" />
       <div>
         <div class="title">YTMusicTaskbar Bridge</div>
-        <div class="subtitle" id="versionLabel">v1.0.0</div>
+        <div class="subtitle"><span id="versionLabel">v1.1.0</span><button id="updHint" class="upd-hint" type="button" hidden>Update available ↓</button></div>
       </div>
     </div>
-    <button id="reconnectBtn" class="btn-ghost" title="Reconnect to local desktop widget">Reconnect</button>
+    <button id="reconnectBtn" class="btn-ghost" data-i18n="reconnect" data-i18n-title="reconnectTitle" title="Reconnect to the taskbar widget on this PC">Reconnect</button>
   </header>
 
+  <!-- Shown when neither local connection works: the desktop app is missing or not running -->
+  <section class="card setup" id="setupCard" hidden>
+    <div class="setup-title" id="setupTitle" data-i18n="setupTitle">Taskbar widget not found</div>
+    <div class="setup-text" id="setupText" data-i18n="setupText">This extension works with the free YTMusicTaskbar app for Windows. Download the installer, run it, then come back here.</div>
+    <div class="setup-actions" id="setupActions">
+      <button id="downloadBtn" class="btn-primary" type="button" data-i18n="download">Download</button>
+      <a href="https://github.com/marcinbuk/YTMusicTaskbar#get-started" target="_blank" rel="noopener noreferrer" data-i18n="howToInstall">How to install</a>
+    </div>
+    <div class="setup-msg" id="setupMsg" hidden></div>
+    <div class="setup-note" id="setupNote" data-i18n="setupNote">Already installed? Start Rainmeter, then press Reconnect.</div>
+  </section>
+
   <section class="card">
-    <div class="section-label">Local Desktop Connection</div>
+    <div class="section-label" data-i18n="localConnection">Connection to this PC</div>
     <div class="status-row">
       <span class="dot" id="dotWnp"></span>
-      <span class="status-name">Taskbar Widget <span class="muted">(:8974)</span></span>
-      <span class="status-val" id="txtWnp">Checking…</span>
+      <span class="status-name"><span data-i18n="statusWidget">Taskbar widget</span> <span class="muted">(:8974)</span></span>
+      <span class="status-val" id="txtWnp" data-i18n="checking">Checking…</span>
     </div>
     <div class="status-row">
       <span class="dot" id="dotQueue"></span>
-      <span class="status-name">Queue, Playlists &amp; PiP <span class="muted">(:8975)</span></span>
-      <span class="status-val" id="txtQueue">Checking…</span>
+      <span class="status-name"><span data-i18n="statusQueue">Queue, playlists &amp; PiP</span> <span class="muted">(:8975)</span></span>
+      <span class="status-val" id="txtQueue" data-i18n="checking">Checking…</span>
     </div>
   </section>
 
   <section class="card" id="nowPlayingCard">
     <div class="section-label">
-      <span>Active Browser Tab</span>
-      <span class="pill" id="siteBadge">Idle</span>
+      <span data-i18n="activeTab">Active browser tab</span>
+      <span class="pill" id="siteBadge" data-i18n="idle">Idle</span>
     </div>
-    <div class="np-title" id="npTitle">No active media tab</div>
-    <div class="np-artist" id="npArtist">Open YouTube, Spotify, Twitch, Kick or SoundCloud</div>
+    <div class="np-title" id="npTitle" data-i18n="noMediaTitle">No active media tab</div>
+    <div class="np-artist" id="npArtist" data-i18n="noMediaHint">Open YouTube, Spotify, Twitch, Kick or SoundCloud</div>
   </section>
 
   <section class="card">
-    <div class="section-label">Enabled Media Sites</div>
+    <div class="section-label" data-i18n="enabledSites">Enabled media sites</div>
     <div class="chips" id="siteChips"></div>
   </section>
 
   <section class="card">
-    <div class="section-label">Options</div>
+    <div class="section-label" data-i18n="options">Options</div>
     <label class="toggle-row">
-      <span>Clean artist names (remove “- Topic”, “VEVO”)</span>
+      <span data-i18n="optSanitize">Clean artist names (remove “- Topic”, “VEVO”)</span>
       <input type="checkbox" id="optSanitizeArtist" />
     </label>
     <label class="toggle-row">
-      <span>Prefer desktop players when active</span>
+      <span data-i18n="optDesktop">Prefer desktop players when active</span>
       <input type="checkbox" id="optDesktopPlayers" />
     </label>
+  </section>
+
+  <section class="card" id="verCard">
+    <div class="section-label" data-i18n="versions">Versions</div>
+    <div class="ver-row">
+      <span class="ver-name" data-i18n="verExtension">Extension</span>
+      <span class="ver-num" id="verExt">–</span>
+      <span class="ver-state" id="verExtState"></span>
+    </div>
+    <div class="ver-row">
+      <span class="ver-name" data-i18n="verWidget">Taskbar widget</span>
+      <span class="ver-num" id="verApp">–</span>
+      <span class="ver-state" id="verAppState"></span>
+    </div>
+    <div class="ver-actions">
+      <button id="updateExtBtn" class="btn-primary" type="button" data-i18n="updateExt" hidden>Update extension</button>
+      <button id="updateAppBtn" class="btn-primary" type="button" data-i18n="updateApp" hidden>Download widget update</button>
+    </div>
+    <div class="setup-msg" id="verMsg" hidden></div>
+  </section>
+
+  <section class="card">
+    <div class="section-label" data-i18n="feedback">Feedback &amp; help</div>
+    <div class="fb">
+      <button class="fb-btn" id="fbBug" type="button"><span class="fb-ico" aria-hidden="true">🐞</span><span data-i18n="fbBug">Report a bug</span></button>
+      <button class="fb-btn" id="fbIdea" type="button"><span class="fb-ico" aria-hidden="true">💡</span><span data-i18n="fbIdea">Suggest an idea</span></button>
+      <button class="fb-btn" id="fbHelp" type="button"><span class="fb-ico" aria-hidden="true">💬</span><span data-i18n="fbHelp">Get help</span></button>
+    </div>
+    <div class="fb-note" data-i18n="fbNote">Opens a short form on GitHub (a free account is needed). Versions and connection status are filled in for you; no personal data.</div>
   </section>
 
   <footer class="ftr">
     <a href="https://github.com/marcinbuk/YTMusicTaskbar" target="_blank" rel="noopener noreferrer">GitHub</a>
     <span>·</span>
-    <a href="https://github.com/marcinbuk/YTMusicTaskbar/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy</a>
-    <span>·</span>
-    <span class="muted">Localhost only</span>
+    <a href="https://github.com/marcinbuk/YTMusicTaskbar/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" data-i18n="privacy">Privacy</a>
   </footer>
 
   <script src="popup.js"></script>

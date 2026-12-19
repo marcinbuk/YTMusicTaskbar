@@ -30,6 +30,10 @@
   box-sizing: border-box;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 body {
   margin: 0;
   padding: 12px;
@@ -211,6 +215,160 @@ body {
   width: 15px;
   height: 15px;
   cursor: pointer;
+}
+
+.upd-hint {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--warn);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.upd-hint:hover {
+  text-decoration: underline;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+
+.btn-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.setup {
+  border-color: var(--chip-on-border);
+  background: linear-gradient(180deg, var(--chip-on), var(--card) 70%);
+}
+
+.setup-title {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 3px;
+}
+
+.setup-text {
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.setup-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 9px 0 6px;
+}
+
+.setup-actions a {
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.setup-msg {
+  font-size: 11.5px;
+  line-height: 1.4;
+  margin: 2px 0 6px;
+  color: var(--ok);
+}
+
+.setup-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.ver-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.ver-name {
+  flex: 1;
+}
+
+.ver-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.ver-state {
+  min-width: 92px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ver-state.ok {
+  color: var(--ok);
+}
+
+.ver-state.new {
+  color: var(--warn);
+}
+
+.ver-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ver-actions button:not([hidden]) {
+  margin-top: 7px;
+}
+
+.fb {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.fb-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--chip-bg);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.fb-btn:hover {
+  border-color: var(--chip-on-border);
+  background: var(--chip-on);
+}
+
+.fb-ico {
+  font-size: 15px;
+  line-height: 1;
+}
+
+.fb-note {
+  margin-top: 7px;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: var(--muted);
 }
 
 .ftr {

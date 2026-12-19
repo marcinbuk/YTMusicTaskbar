@@ -1,0 +1,29 @@
+name: Ask for help
+description: Something doesn't work the way you expect, or you're not sure how to set it up.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tell us what you're trying to do. If you opened this form from the browser extension, your versions and connection status are already filled in below.
+  - type: textarea
+    id: question
+    attributes:
+      label: What do you need help with?
+      placeholder: I'm trying to…
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: What have you tried?
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      placeholder: e.g. Widget v2.3.2 · Extension v1.1.0
+  - type: textarea
+    id: env
+    attributes:
+      label: Environment
+      render: text

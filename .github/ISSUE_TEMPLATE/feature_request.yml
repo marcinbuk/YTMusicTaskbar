@@ -1,5 +1,6 @@
 name: Suggest a feature
 description: Share an idea that could make YTMusicTaskbar more useful.
+labels: ["enhancement"]
 body:
   - type: markdown
     attributes:

@@ -1,6 +1,18 @@
 (() => {
   "use strict";
 
+  const REPO = "marcinbuk/YTMusicTaskbar";
+  const RELEASES_URL = `https://github.com/${REPO}/releases/latest`;
+  const RELEASE_API = `https://api.github.com/repos/${REPO}/releases/latest`;
+  const STORE_URL = "https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak";
+  const ISSUE_URL = `https://github.com/${REPO}/issues/new`;
+  // The desktop bridge answers here with its version (only to extension pages)
+  const BRIDGE_INFO_WS = "ws://127.0.0.1:26539/ext";
+  const RELEASE_CACHE_KEY = "ytmLatestRelease";
+  const RELEASE_CACHE_MS = 6 * 3600 * 1000;
+  // Right after opening, a missing connection may only be reconnecting
+  const GRACE_MS = 1800;
+
   const SITES = [
     "YouTube",
     "YouTube Music",
@@ -15,27 +27,80 @@
     "Bandcamp",
   ];
 
-  const StateLabel = { 0: "Playing", 1: "Paused", 2: "Stopped" };
+  const STATE_KEY = { 0: "statePlaying", 1: "statePaused", 2: "stateStopped" };
 
-  const dotWnp = document.getElementById("dotWnp");
-  const txtWnp = document.getElementById("txtWnp");
-  const dotQueue = document.getElementById("dotQueue");
-  const txtQueue = document.getElementById("txtQueue");
-  const siteBadge = document.getElementById("siteBadge");
-  const npTitle = document.getElementById("npTitle");
-  const npArtist = document.getElementById("npArtist");
-  const siteChips = document.getElementById("siteChips");
-  const optSanitize = document.getElementById("optSanitizeArtist");
-  const optDesktop = document.getElementById("optDesktopPlayers");
-  const reconnectBtn = document.getElementById("reconnectBtn");
-  const versionLabel = document.getElementById("versionLabel");
+  // Text in the browser's language; the HTML already holds the English text
+  function t(key, subs) {
+    try {
+      return chrome.i18n.getMessage(key, subs) || "";
+    } catch {
+      return "";
+    }
+  }
 
+  function localize() {
+    for (const el of document.querySelectorAll("[data-i18n]")) {
+      const m = t(el.dataset.i18n);
+      if (m) el.textContent = m;
+    }
+    for (const el of document.querySelectorAll("[data-i18n-title]")) {
+      const m = t(el.dataset.i18nTitle);
+      if (m) el.title = m;
+    }
+    try {
+      document.documentElement.lang = (chrome.i18n.getUILanguage() || "en").split("-")[0];
+    } catch {}
+  }
+
+  localize();
+
+  const $ = (id) => document.getElementById(id);
+  const dotWnp = $("dotWnp");
+  const txtWnp = $("txtWnp");
+  const dotQueue = $("dotQueue");
+  const txtQueue = $("txtQueue");
+  const siteBadge = $("siteBadge");
+  const npTitle = $("npTitle");
+  const npArtist = $("npArtist");
+  const siteChips = $("siteChips");
+  const optSanitize = $("optSanitizeArtist");
+  const optDesktop = $("optDesktopPlayers");
+  const reconnectBtn = $("reconnectBtn");
+  const versionLabel = $("versionLabel");
+  const setupCard = $("setupCard");
+  const setupTitle = $("setupTitle");
+  const setupText = $("setupText");
+  const setupActions = $("setupActions");
+  const setupNote = $("setupNote");
+  const setupMsg = $("setupMsg");
+  const downloadBtn = $("downloadBtn");
+  const verExt = $("verExt");
+  const verExtState = $("verExtState");
+  const verApp = $("verApp");
+  const verAppState = $("verAppState");
+  const verMsg = $("verMsg");
+  const updateExtBtn = $("updateExtBtn");
+  const updateAppBtn = $("updateAppBtn");
+  const updHint = $("updHint");
+
+  // The popup is taller than Chrome shows at once: a hint at the top leads to the update buttons
+  updHint.textContent = `${t("updateHint") || "Update available"} ↓`;
+  updHint.addEventListener("click", () => $("verCard").scrollIntoView({ behavior: "smooth", block: "start" }));
+
+  let extVersion = "";
   try {
-    const manifest = chrome.runtime.getManifest();
-    if (manifest?.version) versionLabel.textContent = `v${manifest.version}`;
+    extVersion = chrome.runtime.getManifest()?.version || "";
   } catch {}
+  versionLabel.textContent = extVersion ? `v${extVersion}` : "";
+  verExt.textContent = extVersion ? `v${extVersion}` : "–";
 
+  const openedAt = Date.now();
   let currentSettings = null;
+  let lastStatus = null;
+  let appInfo = null; // { version } from the desktop bridge
+  let appChecked = false;
+  let latest = null; // newest GitHub release: { app, ext, setupUrl, setupName }
+  let latestChecked = false;
 
   function sendMsg(payload) {
     return new Promise((resolve) => {
@@ -49,6 +114,23 @@
       }
     });
   }
+
+  function showMsg(el, text) {
+    el.textContent = text || "";
+    el.hidden = !text;
+  }
+
+  function cmpVer(a, b) {
+    const pa = String(a || "").split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || "").split(".").map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const d = (pa[i] || 0) - (pb[i] || 0);
+      if (d) return d > 0 ? 1 : -1;
+    }
+    return 0;
+  }
+
+  // --- Settings -------------------------------------------------------------
 
   async function saveUpdatedSettings(next) {
     currentSettings = next;
@@ -66,7 +148,7 @@
       const enabled = !disabled.has(site);
       btn.className = "chip" + (enabled ? " on" : "");
       btn.textContent = site;
-      btn.title = enabled ? `Disable ${site}` : `Enable ${site}`;
+      btn.title = enabled ? t("disableSite", [site]) || `Disable ${site}` : t("enableSite", [site]) || `Enable ${site}`;
       btn.addEventListener("click", () => {
         const nextDisabled = new Set(currentSettings.disabledSites || []);
         if (nextDisabled.has(site)) nextDisabled.delete(site);
@@ -79,38 +161,6 @@
     const san = Array.isArray(settings.enabledSanitizationId) ? settings.enabledSanitizationId : [];
     optSanitize.checked = san.includes("sanitizeArtist");
     optDesktop.checked = settings.useDesktopPlayers !== false;
-  }
-
-  function renderStatus(st) {
-    if (!st) return;
-
-    dotWnp.classList.toggle("ok", !!st.wnpConnected);
-    txtWnp.classList.toggle("ok", !!st.wnpConnected);
-    txtWnp.textContent = st.wnpConnected ? "Connected" : "Waiting";
-
-    dotQueue.classList.toggle("ok", !!st.queueConnected);
-    txtQueue.classList.toggle("ok", !!st.queueConnected);
-    txtQueue.textContent = st.queueConnected ? "Connected" : "Waiting";
-
-    const ap = st.activePlayer;
-    if (ap && ap.title) {
-      const stateTxt = StateLabel[ap.state] || "";
-      const pipTxt = st.pipActive ? " · PiP" : "";
-      siteBadge.textContent = `${ap.name || st.activeSite || "Browser"}${stateTxt ? " · " + stateTxt : ""}${pipTxt}`;
-      siteBadge.classList.toggle("live", ap.state === 0);
-      npTitle.textContent = ap.title;
-      npArtist.textContent = ap.artist || ap.name || "";
-    } else {
-      siteBadge.textContent = st.activeSite || "Idle";
-      siteBadge.classList.remove("live");
-      npTitle.textContent = "No active media tab";
-      npArtist.textContent = "Open YouTube, Spotify, Twitch, Kick or SoundCloud";
-    }
-
-    if (!currentSettings && st.settings) {
-      currentSettings = st.settings;
-      renderSettings(currentSettings);
-    }
   }
 
   optSanitize.addEventListener("change", () => {
@@ -126,22 +176,311 @@
     saveUpdatedSettings({ ...currentSettings, useDesktopPlayers: optDesktop.checked });
   });
 
+  // --- Connection status and the download card -----------------------------
+
+  function setConn(dot, txt, ok, early) {
+    dot.classList.toggle("ok", ok);
+    txt.classList.toggle("ok", ok);
+    if (ok) txt.textContent = t("connected") || "Connected";
+    else if (early) txt.textContent = t("checking") || "Checking…";
+    else txt.textContent = t("unavailable") || "Not available";
+  }
+
+  function renderStatus(st) {
+    if (!st) return;
+    lastStatus = st;
+    const early = Date.now() - openedAt < GRACE_MS;
+    setConn(dotWnp, txtWnp, Boolean(st.wnpConnected), early);
+    setConn(dotQueue, txtQueue, Boolean(st.queueConnected), early);
+
+    // Neither connection works: the desktop app is missing or not running
+    const down = !st.wnpConnected && !st.queueConnected;
+    setupCard.hidden = !(down && !early);
+    if (!down) showMsg(setupMsg, "");
+    // The app's bridge answers, so it is installed and only the widget (Rainmeter) is off: nothing to download
+    const installed = Boolean(appInfo?.version);
+    setupTitle.textContent = t(installed ? "setupOffTitle" : "setupTitle") || (installed ? "Taskbar widget is not running" : "Taskbar widget not found");
+    setupText.textContent = t(installed ? "setupOffText" : "setupText") || setupText.textContent;
+    setupActions.hidden = installed;
+    setupNote.hidden = installed;
+
+    const ap = st.activePlayer;
+    if (ap && ap.title) {
+      const stateTxt = t(STATE_KEY[ap.state]) || "";
+      const pipTxt = st.pipActive ? " · PiP" : "";
+      siteBadge.textContent = `${ap.name || st.activeSite || "Browser"}${stateTxt ? " · " + stateTxt : ""}${pipTxt}`;
+      siteBadge.classList.toggle("live", ap.state === 0);
+      npTitle.textContent = ap.title;
+      npArtist.textContent = ap.artist || ap.name || "";
+    } else {
+      siteBadge.textContent = st.activeSite || t("idle") || "Idle";
+      siteBadge.classList.remove("live");
+      npTitle.textContent = t("noMediaTitle") || "No active media tab";
+      npArtist.textContent = t("noMediaHint") || "Open YouTube, Spotify, Twitch, Kick or SoundCloud";
+    }
+
+    if (!currentSettings && st.settings) {
+      currentSettings = st.settings;
+      renderSettings(currentSettings);
+    }
+  }
+
   reconnectBtn.addEventListener("click", async () => {
     reconnectBtn.disabled = true;
-    reconnectBtn.textContent = "Connecting…";
+    reconnectBtn.textContent = t("connecting") || "Connecting…";
     await sendMsg({ event: "reconnectAll" });
     setTimeout(async () => {
       reconnectBtn.disabled = false;
-      reconnectBtn.textContent = "Reconnect";
+      reconnectBtn.textContent = t("reconnect") || "Reconnect";
       renderStatus(await sendMsg({ event: "getBridgeStatus" }));
+      refreshAppInfo();
     }, 600);
   });
 
-  async function refresh() {
-    const st = await sendMsg({ event: "getBridgeStatus" });
-    renderStatus(st);
+  // --- Latest release on GitHub, the desktop app's version -----------------
+
+  async function loadLatest(force) {
+    if (!force) {
+      try {
+        const c = (await chrome.storage.local.get(RELEASE_CACHE_KEY))?.[RELEASE_CACHE_KEY];
+        if (c && c.app && Date.now() - (c.ts || 0) < RELEASE_CACHE_MS) return c;
+      } catch {}
+    }
+    try {
+      const r = await fetch(RELEASE_API, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" });
+      if (!r.ok) return null;
+      const j = await r.json();
+      const assets = Array.isArray(j.assets) ? j.assets : [];
+      const setup = assets.find((a) => /^YTMusicTaskbar-Setup-v[\d.]+\.exe$/i.test(a.name || ""));
+      const extZip = assets.find((a) => /^YTMusicTaskbar-Bridge-v[\d.]+\.zip$/i.test(a.name || ""));
+      const out = {
+        ts: Date.now(),
+        app: String(j.tag_name || "").replace(/^v/i, ""),
+        ext: extZip ? (extZip.name.match(/-v([\d.]+)\.zip$/i) || [])[1] || "" : "",
+        setupUrl: setup?.browser_download_url || "",
+        setupName: setup?.name || "",
+      };
+      if (!out.app) return null;
+      try {
+        await chrome.storage.local.set({ [RELEASE_CACHE_KEY]: out });
+      } catch {}
+      return out;
+    } catch {
+      return null;
+    }
   }
 
-  refresh();
-  setInterval(refresh, 1500);
+  function loadAppInfo() {
+    return new Promise((resolve) => {
+      let ws = null;
+      let done = false;
+      let timer = 0;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try {
+          ws?.close();
+        } catch {}
+        resolve(v);
+      };
+      try {
+        ws = new WebSocket(BRIDGE_INFO_WS);
+      } catch {
+        finish(null);
+        return;
+      }
+      timer = setTimeout(() => finish(null), 1500);
+      ws.onmessage = (ev) => {
+        try {
+          const j = JSON.parse(String(ev.data || ""));
+          finish(j && j.version ? j : null);
+        } catch {
+          finish(null);
+        }
+      };
+      ws.onerror = () => finish(null);
+      ws.onclose = () => finish(null);
+    });
+  }
+
+  function setVerState(el, kind, text) {
+    el.className = "ver-state" + (kind ? " " + kind : "");
+    el.textContent = text || "";
+  }
+
+  function renderVersions() {
+    if (latest?.ext && extVersion) {
+      const newer = cmpVer(latest.ext, extVersion) > 0;
+      setVerState(verExtState, newer ? "new" : "ok", newer ? t("updateAvailable", [latest.ext]) : "✓ " + t("upToDate"));
+      updateExtBtn.hidden = !newer;
+    } else {
+      setVerState(verExtState, "", latestChecked && !latest ? t("cantCheck") : "");
+      updateExtBtn.hidden = true;
+    }
+
+    if (appInfo?.version) {
+      verApp.textContent = `v${appInfo.version}`;
+      if (latest?.app) {
+        const newer = cmpVer(latest.app, appInfo.version) > 0;
+        setVerState(verAppState, newer ? "new" : "ok", newer ? t("updateAvailable", [latest.app]) : "✓ " + t("upToDate"));
+        updateAppBtn.hidden = !newer;
+      } else {
+        setVerState(verAppState, "", latestChecked ? t("cantCheck") : "");
+        updateAppBtn.hidden = true;
+      }
+    } else {
+      verApp.textContent = "–";
+      setVerState(verAppState, "", appChecked ? t("notRunning") : "");
+      updateAppBtn.hidden = true;
+    }
+    updHint.hidden = updateExtBtn.hidden && updateAppBtn.hidden;
+  }
+
+  async function refreshAppInfo() {
+    appInfo = await loadAppInfo();
+    appChecked = true;
+    renderVersions();
+  }
+
+  // One click: the newest installer goes to the browser's downloads
+  async function downloadInstaller(btn, msgEl) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = t("downloading") || "Starting download…";
+    try {
+      let rel = latest?.setupUrl ? latest : await loadLatest(false);
+      if (!rel?.setupUrl) rel = await loadLatest(true);
+      if (rel) latest = rel;
+      if (rel?.setupUrl) {
+        // A tab that only downloads a file closes by itself
+        await chrome.tabs.create({ url: rel.setupUrl, active: false });
+        showMsg(msgEl, t("downloadStarted", [rel.setupName || "YTMusicTaskbar-Setup.exe"]));
+      } else {
+        await chrome.tabs.create({ url: RELEASES_URL });
+        showMsg(msgEl, t("downloadPage"));
+      }
+    } catch {
+      try {
+        await chrome.tabs.create({ url: RELEASES_URL });
+      } catch {}
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
+  downloadBtn.addEventListener("click", () => downloadInstaller(downloadBtn, setupMsg));
+  updateAppBtn.addEventListener("click", () => downloadInstaller(updateAppBtn, verMsg));
+
+  updateExtBtn.addEventListener("click", async () => {
+    updateExtBtn.disabled = true;
+    updateExtBtn.textContent = t("updating") || "Updating…";
+    let status = "";
+    try {
+      const r = await chrome.runtime.requestUpdateCheck();
+      status = r?.status || "";
+    } catch {}
+    if (status === "update_available") {
+      // Chrome downloads the update; restart the extension to switch to it
+      try {
+        chrome.runtime.onUpdateAvailable.addListener(() => chrome.runtime.reload());
+      } catch {}
+      setTimeout(() => chrome.runtime.reload(), 8000);
+      return;
+    }
+    try {
+      await chrome.tabs.create({ url: STORE_URL });
+    } catch {}
+    showMsg(verMsg, t("updateStore"));
+    updateExtBtn.disabled = false;
+    updateExtBtn.textContent = t("updateExt") || "Update extension";
+  });
+
+  // --- Feedback: GitHub issue forms with versions filled in ----------------
+
+  function browserLine() {
+    const ua = navigator.userAgent || "";
+    const edge = ua.match(/Edg\/([\d.]+)/);
+    if (edge) return `Edge ${edge[1]}`;
+    const chrome = ua.match(/Chrome\/([\d.]+)/);
+    return chrome ? `Chrome ${chrome[1]}` : "unknown";
+  }
+
+  function osLine() {
+    const ua = navigator.userAgent || "";
+    if (/Windows NT 10/.test(ua)) return "Windows 10/11";
+    if (/Windows/.test(ua)) return "Windows";
+    return navigator.userAgentData?.platform || "other";
+  }
+
+  function versionsLine() {
+    const app = appInfo?.version ? `v${appInfo.version}` : "not detected";
+    return `Widget ${app} · Extension v${extVersion}`;
+  }
+
+  function diagText() {
+    const st = lastStatus || {};
+    let lang = "";
+    try {
+      lang = chrome.i18n.getUILanguage();
+    } catch {}
+    return [
+      `Extension: v${extVersion}`,
+      `Widget: ${appInfo?.version ? "v" + appInfo.version : "not detected"}`,
+      `Browser: ${browserLine()}`,
+      `OS: ${osLine()}`,
+      `Widget link (:8974): ${st.wnpConnected ? "connected" : "not connected"}`,
+      `Queue link (:8975): ${st.queueConnected ? "connected" : "not connected"}`,
+      `Active site: ${st.activeSite || "none"}`,
+      `UI language: ${lang || "?"}`,
+    ].join("\n");
+  }
+
+  function openIssue(kind) {
+    const q = [];
+    const add = (k, v) => q.push(`${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+    if (kind === "bug") {
+      add("template", "bug_report.yml");
+      add("title", "[Extension] ");
+      add("version", versionsLine());
+      add("logs", diagText());
+    } else if (kind === "idea") {
+      add("template", "feature_request.yml");
+      add("title", "[Idea] ");
+      add("context", `Sent from the browser extension.\n${versionsLine()}`);
+    } else {
+      add("template", "question.yml");
+      add("title", "[Help] ");
+      add("version", versionsLine());
+      add("env", diagText());
+    }
+    chrome.tabs.create({ url: `${ISSUE_URL}?${q.join("&")}` });
+  }
+
+  $("fbBug").addEventListener("click", () => openIssue("bug"));
+  $("fbIdea").addEventListener("click", () => openIssue("idea"));
+  $("fbHelp").addEventListener("click", () => openIssue("help"));
+
+  // --- Start ----------------------------------------------------------------
+
+  async function refresh() {
+    renderStatus(await sendMsg({ event: "getBridgeStatus" }));
+  }
+
+  // Ask for fresh connections first, so the status is current and not a waiting retry
+  sendMsg({ event: "reconnectAll" }).then(refresh);
+  setInterval(refresh, 1000);
+  setTimeout(refresh, GRACE_MS + 50);
+
+  refreshAppInfo();
+  setInterval(() => {
+    if (!appInfo) refreshAppInfo();
+  }, 4000);
+
+  loadLatest(false).then((rel) => {
+    latest = rel;
+    latestChecked = true;
+    renderVersions();
+  });
 })();

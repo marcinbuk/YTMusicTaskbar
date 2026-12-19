@@ -2,6 +2,7 @@
 //   1. song/artist search in the popup          4. music comes back after a film or stream stops
 //   2. recently played                          5. quieter music while a full-screen game is in front
 //   3. adding the playing song to a playlist    6. sleep timer (music, Kodi, browser)
+//   7. song lyrics in time with the music (TitleTip\TitleTip.ini shows them on hover)
 // The bridge loads this file at start and restarts itself when the file changes. Without it the bridge works as before.
 import fs from "node:fs";
 import path from "node:path";
@@ -181,7 +182,117 @@ function writeFileAtomic(file, data) {
   fs.renameSync(tmp, file);
 }
 
-const OPTION_KEYS = ["AutoResume", "AutoResumeDelay", "DuckInGames", "DuckVolume", "DuckIgnore", "TmdbApiKey"];
+const OPTION_KEYS = ["AutoResume", "AutoResumeDelay", "DuckInGames", "DuckVolume", "DuckIgnore", "TmdbApiKey", "Lyrics", "LyricsLrclib"];
+
+// ---------------------------------------------------------------- lyrics sources
+const YTM_API = "https://music.youtube.com/youtubei/v1";
+const YTM_WEB = { clientName: "WEB_REMIX", clientVersion: "1.20241211.01.00", hl: "en", gl: "US" };
+const YTM_ANDROID = { clientName: "ANDROID_MUSIC", clientVersion: "7.21.50", androidSdkVersion: 30, hl: "en", gl: "US" };
+const UA_ANDROID = "com.google.android.apps.youtube.music/7.21.50 (Linux; U; Android 11) gzip";
+const UA_DESKTOP = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const LRCLIB_API = "https://lrclib.net/api";
+const LRCLIB_UA = "YTMusicTaskbar (https://github.com/marcinbuk/YTMusicTaskbar)";
+
+async function ytmPost(endpoint, client, ua, body) {
+  const r = await fetch(`${YTM_API}/${endpoint}?prettyPrint=false`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "User-Agent": ua, Origin: "https://music.youtube.com", "X-Origin": "https://music.youtube.com" },
+    body: JSON.stringify({ context: { client }, ...body }),
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!r.ok) throw new Error(`${endpoint} HTTP ${r.status}`);
+  return r.json();
+}
+
+// YouTube Music's own lyrics (LyricFind, Musixmatch). Its Android app gets them with times; lyrics without times are no use here.
+export async function lyricsFromYtm(videoId) {
+  const nx = await ytmPost("next", YTM_WEB, UA_DESKTOP, { videoId, isAudioOnly: true });
+  const tabs = nx?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer?.tabs || [];
+  const browseId = tabs.map((t) => t?.tabRenderer?.endpoint?.browseEndpoint?.browseId).find((id) => String(id || "").startsWith("MPLYt"));
+  if (!browseId) return null;
+  const br = await ytmPost("browse", YTM_ANDROID, UA_ANDROID, { browseId });
+  const data = br?.contents?.elementRenderer?.newElement?.type?.componentType?.model?.timedLyricsModel?.lyricsData;
+  const rows = Array.isArray(data?.timedLyricsData) ? data.timedLyricsData : [];
+  const lines = [];
+  for (const row of rows) {
+    const t = Number(row?.cueRange?.startTimeMilliseconds);
+    if (row?.cueRange?.startTimeMilliseconds == null || !Number.isFinite(t)) return null;
+    const e = Number(row?.cueRange?.endTimeMilliseconds);
+    lines.push({ t, e: Number.isFinite(e) ? e : 0, x: String(row?.lyricLine || "").trim() });
+  }
+  if (lines.length < 2) return null;
+  lines.sort((a, b) => a.t - b.t);
+  const by = String(data?.sourceMessage || "").replace(/^\s*source:\s*/i, "").trim();
+  return { lines, src: by || "YouTube Music" };
+}
+
+// "[mm:ss.xx] text" lines; one line may carry several times
+export function parseLrc(text) {
+  const out = [];
+  for (const raw of String(text || "").split(/\r?\n/)) {
+    const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)];
+    if (!tags.length) continue;
+    const x = raw.replace(/\[[^\]]*\]/g, "").trim();
+    for (const m of tags) {
+      const t = Math.round((Number(m[1]) * 60 + Number(m[2].replace(":", "."))) * 1000);
+      if (Number.isFinite(t)) out.push({ t, e: 0, x });
+    }
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out.length >= 2 ? out : null;
+}
+
+const firstArtist = (a) => String(a || "").split(/\s*(?:,|&| feat\.? | ft\.? | x )\s*/i)[0].trim();
+// "Song (feat. X)", "Song (2007 Remaster)", "Song [Official Video]": the plain title finds more
+const plainTitle = (t) => String(t || "")
+  .replace(/\s*[([](?:feat\.?|ft\.?|with|prod\.?|[^)\]]*remaster[^)\]]*|radio edit|explicit|official[^)\]]*)[^)\]]*[)\]]/gi, "")
+  .trim();
+
+// lrclib.net: community lyrics with times, for songs YouTube Music has none for
+export async function lyricsFromLrclib(title, artist, album, durSec) {
+  const get = async (url) => {
+    const r = await fetch(url, { headers: { "User-Agent": LRCLIB_UA }, signal: AbortSignal.timeout(8000) });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`lrclib HTTP ${r.status}`);
+    return r.json();
+  };
+  const artist1 = firstArtist(artist);
+  if (!title || !artist1) return null;
+  const q = new URLSearchParams({ track_name: title, artist_name: artist1, album_name: album || "" });
+  if (durSec > 0) q.set("duration", String(Math.round(durSec)));
+  let hit = await get(`${LRCLIB_API}/get?${q}`);
+  if (!hit?.syncedLyrics) {
+    const fits = (x) => x?.syncedLyrics && !(durSec > 0 && Math.abs(Number(x.duration || 0) - durSec) > 3);
+    for (const name of [...new Set([title, plainTitle(title)])].filter(Boolean)) {
+      const list = await get(`${LRCLIB_API}/search?${new URLSearchParams({ track_name: name, artist_name: artist1 })}`);
+      hit = (Array.isArray(list) ? list : []).find(fits) || null;
+      if (hit) break;
+    }
+  }
+  const lines = hit?.syncedLyrics ? parseLrc(hit.syncedLyrics) : null;
+  return lines ? { lines, src: "LRCLIB" } : null;
+}
+
+// The line sung at posMs and the next one ("♪" while nothing is sung)
+export function lyricAt(lines, posMs) {
+  const NOTE = "♪";
+  if (!Array.isArray(lines) || !lines.length) return null;
+  let i = -1;
+  let lo = 0;
+  let hi = lines.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].t <= posMs) {
+      i = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  const nextText = (from) => lines.slice(from).find((l) => l.x)?.x || "";
+  if (i < 0) return { cur: NOTE, nxt: nextText(0) };
+  const line = lines[i];
+  const over = line.e > 0 && posMs > line.e + 1500; // a break between lines
+  return { cur: !line.x || over ? NOTE : line.x, nxt: nextText(i + 1) };
+}
 const optionLine = (key) => new RegExp(`^([ \\t]*${key}[ \\t]*=)([^\\r\\n]*)`, "im");
 
 export function createExtras(ctx) {
@@ -231,7 +342,7 @@ export function createExtras(ctx) {
   }
 
   // ---------------------------------------------------------------- options (Settings.inc)
-  const opts = { autoResume: true, resumeDelay: 4, duck: false, duckVolume: 35, ignore: new Set(NOT_GAMES) };
+  const opts = { autoResume: true, resumeDelay: 4, duck: false, duckVolume: 35, ignore: new Set(NOT_GAMES), lyrics: true, lyricsLrclib: true };
   let settingsRest = null;
   function loadOptions() {
     let text = "";
@@ -247,6 +358,8 @@ export function createExtras(ctx) {
     opts.duckVolume = num("DuckVolume", 35, 1, 100);
     const extra = String(get("DuckIgnore") || "").split(/[|,;]/).map((s) => s.trim().toLowerCase().replace(/\.exe$/, "")).filter(Boolean);
     opts.ignore = new Set([...NOT_GAMES, ...extra]);
+    opts.lyrics = (get("Lyrics") ?? "1") !== "0";
+    opts.lyricsLrclib = (get("LyricsLrclib") ?? "1") !== "0";
     // What is left after removing our own options: tells whether the widget itself needs a refresh.
     let rest = text;
     for (const key of OPTION_KEYS) rest = rest.replace(optionLine(key), "$1");
@@ -1203,6 +1316,107 @@ export function createExtras(ctx) {
     }
   }
 
+  // ---------------------------------------------------------------- 7. lyrics in time with the music
+  // The title preview (TitleTip.ini) reads the line sung now from this file a few times a second.
+  const LYRICS_FILE = ctx.lyricsFile || path.join(ctx.dir, "ytm_lyrics_now.txt");
+  const LYRICS_CACHE = ctx.lyricsCacheDir || path.join(ctx.dir, "ytm_lyrics");
+  const LYRICS_NONE_RETRY_MS = 3 * 24 * 3600000; // a song without lyrics is looked up again after 3 days
+  const LYRICS_LEAD_MS = 250; // a line shows a moment before it is sung
+  const lyr = { reqVid: "", vid: "", lines: null, src: "", seq: 0, shown: null };
+  const oneLine = (v) => String(v || "").replace(/[\r\n]+/g, " ").trim();
+  const cacheFile = (vid) => path.join(LYRICS_CACHE, `${String(vid).replace(/[^\w-]/g, "_")}.json`);
+
+  function readLyricsCache(vid) {
+    try {
+      const j = JSON.parse(fs.readFileSync(cacheFile(vid), "utf8"));
+      if (Array.isArray(j?.lines) && j.lines.length) return j;
+      if (j?.none && Date.now() - (j.at || 0) < LYRICS_NONE_RETRY_MS) return j;
+    } catch {}
+    return null;
+  }
+
+  function writeLyricsCache(vid, data) {
+    try {
+      fs.mkdirSync(LYRICS_CACHE, { recursive: true });
+      fs.writeFileSync(cacheFile(vid), JSON.stringify({ ...data, at: Date.now() }));
+    } catch {}
+  }
+
+  // Keeps the cache small: the oldest files go once there are many
+  function pruneLyricsCache() {
+    try {
+      const files = fs.readdirSync(LYRICS_CACHE).filter((f) => f.endsWith(".json"));
+      if (files.length <= 3000) return;
+      const aged = files.map((f) => {
+        const p = path.join(LYRICS_CACHE, f);
+        let m = 0;
+        try { m = fs.statSync(p).mtimeMs; } catch {}
+        return { p, m };
+      }).sort((a, b) => a.m - b.m);
+      for (const { p } of aged.slice(0, files.length - 2000)) {
+        try { fs.unlinkSync(p); } catch {}
+      }
+    } catch {}
+  }
+
+  async function loadLyrics(vid, title, artist, album, dur) {
+    const seq = ++lyr.seq;
+    lyr.vid = vid;
+    lyr.lines = null;
+    lyr.src = "";
+    let found = readLyricsCache(vid);
+    if (!found) {
+      let failed = false;
+      try {
+        found = await lyricsFromYtm(vid);
+      } catch (err) {
+        failed = true;
+        logLine(`lyrics: YouTube Music: ${err?.message || err}`);
+      }
+      if (!found && opts.lyricsLrclib) {
+        try {
+          found = await lyricsFromLrclib(title, artist, album, dur);
+        } catch (err) {
+          failed = true;
+          logLine(`lyrics: LRCLIB: ${err?.message || err}`);
+        }
+      }
+      if (found) writeLyricsCache(vid, { lines: found.lines, src: found.src });
+      else if (!failed) writeLyricsCache(vid, { none: true });
+      if (seq === lyr.seq) logLine(`lyrics ${vid}: ${found ? `${found.src}, ${found.lines.length} lines` : failed ? "unavailable now" : "none"}`);
+    }
+    if (seq !== lyr.seq) return; // another song started meanwhile
+    if (found?.lines?.length) {
+      lyr.lines = found.lines;
+      lyr.src = found.src || "";
+    }
+  }
+
+  function writeLyricsFile(body) {
+    const tmp = `${LYRICS_FILE}.tmp`;
+    try {
+      fs.writeFileSync(tmp, body, "utf8");
+      fs.renameSync(tmp, LYRICS_FILE);
+    } catch {
+      try { fs.writeFileSync(LYRICS_FILE, body, "utf8"); } catch {}
+    }
+  }
+
+  function lyricsTick() {
+    const vid = state.videoId;
+    const on = opts.lyrics && state.pearAlive && !startupPrep.active && Boolean(vid) && Boolean(state.title);
+    if (on && lyr.reqVid !== vid) {
+      lyr.reqVid = vid;
+      loadLyrics(vid, state.title, state.artist, state.album, state.duration).catch((err) => logLine(`lyrics: ${err?.message || err}`));
+    }
+    if (!on) lyr.reqVid = "";
+    const at = on && lyr.lines && lyr.vid === vid ? lyricAt(lyr.lines, ctx.getEffectivePos() * 1000 + LYRICS_LEAD_MS) : null;
+    const body = `ttl=${oneLine(on ? state.title : "")}\ncur=${oneLine(at?.cur)}\nnxt=${oneLine(at?.nxt)}\nsrc=${oneLine(at ? lyr.src : "")}\n`;
+    if (body === lyr.shown) return;
+    lyr.shown = body;
+    writeLyricsFile(body);
+  }
+
   // ---------------------------------------------------------------- clock
   let lastTick = Date.now();
   let wasAlive = false;
@@ -1251,6 +1465,7 @@ export function createExtras(ctx) {
     if (timer.target === "music") watchSongEnd();
     else if (timer.target === "kodi") watchKodiEnd();
   }), 200);
+  const lyricsClock = setInterval(guard("lyrics", lyricsTick), 200);
 
   // ---------------------------------------------------------------- what the bridge calls
   function onQueueOpen() {
@@ -1340,6 +1555,8 @@ export function createExtras(ctx) {
   if (typeof saved.fadeRestore === "number" && saved.fadeRestore > 0) fadeRestore = saved.fadeRestore;
   if (ctx.restarted && saved.armed && Date.now() - saved.armed.at < 6 * 3600000) Object.assign(resume, { armed: true, by: saved.armed.by || "", at: Date.now() });
   saveState();
+  pruneLyricsCache();
+  guard("lyrics", lyricsTick)(); // no lyrics left over from an earlier run
 
   return {
     onQueueOpen: guard("open", onQueueOpen),
@@ -1367,6 +1584,7 @@ export function createExtras(ctx) {
     stop() {
       clearInterval(slowClock);
       clearInterval(fastClock);
+      clearInterval(lyricsClock);
       clearResumeTimer();
       if (historySaveTimer) writeHistory();
     },

@@ -5,6 +5,8 @@ bridge/ytm_kodi_history.json
 bridge/ytm_startup_state.json
 bridge/ytm_extras_state.json
 bridge/ytm_kodi_cache/
+bridge/ytm_lyrics/
+bridge/ytm_lyrics_now.txt
 bridge/YTMOriginalWallpaper.png
 bridge/YTMOriginalWallpaper.txt
 bridge/YTMFolderWallpaper.txt

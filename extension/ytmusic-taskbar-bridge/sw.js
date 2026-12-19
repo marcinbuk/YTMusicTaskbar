@@ -5,7 +5,8 @@
  *  - ws://127.0.0.1:8974 : WebNowPlaying-compatible Rainmeter adapter protocol (rev 3)
  *  - ws://127.0.0.1:8975 : YTMusicTaskbar queue, playlists, liked tracks, live streams & PiP bridge
  *
- * All communication stays strictly on localhost (127.0.0.1). No telemetry or analytics.
+ * Playback data stays on localhost (127.0.0.1). The popup asks the public GitHub API for the
+ * newest release version only. No telemetry or analytics.
  * Based in part on WebNowPlaying by keifufu (MIT License).
  */
 (() => {
@@ -829,30 +830,32 @@
     }
   }
 
+  // A paused video can still go to PiP for a few minutes after it stopped playing
+  const PIP_PAUSED_MS = 5 * 60 * 1000;
+
+  // Only a video that is playing, or one paused a moment ago. Never an idle tab picked at random:
+  // that switched tabs and opened some old video in PiP while music was playing.
   function qPickPipPortId() {
     if (qPipActive && qPipPortId && ports.has(qPipPortId)) return qPipPortId;
-    if (activePortId && ports.has(activePortId)) {
-      const pl = players.get(activePortId);
-      if (pl && PIP_SITES.has(pl.name)) return activePortId;
-    }
+    const isVideo = (pl) => Boolean(pl && PIP_SITES.has(pl.name) && (pl.title || "").length > 0);
+    const active = activePortId && ports.has(activePortId) ? players.get(activePortId) : null;
+    if (isVideo(active) && active.state === StateMode.PLAYING) return activePortId;
     let bestPlay = null;
     let bestPlayAt = -1;
-    let bestAny = null;
-    let bestAnyAt = -1;
     for (const [id] of ports) {
       const pl = players.get(id);
-      if (!pl || !PIP_SITES.has(pl.name)) continue;
+      if (!isVideo(pl) || pl.state !== StateMode.PLAYING) continue;
       const at = pl.activeAt || 0;
-      if (pl.state === StateMode.PLAYING && at >= bestPlayAt) {
+      if (at >= bestPlayAt) {
         bestPlayAt = at;
         bestPlay = id;
       }
-      if (at >= bestAnyAt) {
-        bestAnyAt = at;
-        bestAny = id;
-      }
     }
-    return bestPlay || bestAny || (activePortId && ports.has(activePortId) ? activePortId : null);
+    if (bestPlay) return bestPlay;
+    if (isVideo(active) && active.state === StateMode.PAUSED && Date.now() - (active.activeAt || 0) < PIP_PAUSED_MS) {
+      return activePortId;
+    }
+    return null;
   }
 
   function qHandleTogglePip() {

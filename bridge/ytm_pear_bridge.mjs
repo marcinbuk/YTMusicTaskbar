@@ -281,7 +281,7 @@ function readAppVersion() {
       }
     } catch {}
   }
-  return "2.3.2";
+  return "2.4.0";
 }
 const APP_VERSION = readAppVersion();
 
@@ -2165,6 +2165,34 @@ function connectPearWs() {
 
 
 // --- 8. Local control endpoint (127.0.0.1 only): /status for diagnostics, /kodi/pip for the widget's PiP button ---
+// The browser extension's popup asks which widget version runs here. Only extension pages get an answer,
+// so websites cannot use it to tell that the widget is installed.
+lockSrv.on("upgrade", (req, socket) => {
+  socket.on("error", () => {});
+  try {
+    const url = new URL(req.url || "/", "http://127.0.0.1");
+    const origin = String(req.headers.origin || "");
+    const key = String(req.headers["sec-websocket-key"] || "");
+    if (url.pathname !== "/ext" || !key || !/^(chrome-extension|moz-extension|extension):\/\//i.test(origin)) {
+      socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+      return;
+    }
+    const accept = crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    socket.write(
+      "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
+      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+    );
+    const body = Buffer.from(JSON.stringify({ app: "YTMusicTaskbar", version: APP_VERSION, youtubeMusic: Boolean(state.pearAlive) }), "utf8");
+    const head = body.length < 126
+      ? Buffer.from([0x81, body.length])
+      : Buffer.from([0x81, 126, (body.length >> 8) & 0xff, body.length & 0xff]);
+    socket.write(Buffer.concat([head, body]));
+    socket.end(Buffer.from([0x88, 0x00]));
+  } catch {
+    try { socket.destroy(); } catch {}
+  }
+});
+
 async function handleCtlRequest(req, res) {
   const url = new URL(req.url || "/", "http://127.0.0.1");
   const send = (code, body, type = "text/plain; charset=utf-8") => {

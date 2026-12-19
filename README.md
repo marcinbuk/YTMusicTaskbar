@@ -12,6 +12,7 @@ No YTMusicTaskbar account, cloud sync, or telemetry. Playback and preferences st
 
 - **Control playback from your taskbar.** Play, pause, skip, seek, adjust volume, and check what’s playing without leaving your current app.
 - **Get to the music you want.** Browse queues, playlists, liked tracks, and recently played items, or search from the widget.
+- **Sing along.** Hover over the song title to see the line being sung right now and the next one, in time with the music.
 - **Make playback part of your desktop.** Show album art or a supported video thumbnail as your Windows wallpaper while media is playing. Your usual wallpaper returns when playback stops or pauses.
 - **Bring browser players into the widget.** The optional YTMusicTaskbar Bridge connects supported sites such as YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix, Apple Music, and more.
 - **Keep a video in view.** Use Picture-in-Picture in supported browser players or install the optional Kodi PiP add-on.
@@ -32,6 +33,8 @@ Install the optional [YTMusicTaskbar Bridge extension from the Chrome Web Store]
 
 The extension runs only on the media sites listed in its manifest. See the [privacy policy](PRIVACY.md) for details.
 
+Open the extension’s popup to see whether the widget is connected. If the widget is not installed, **Download** gets the installer in one click. The popup also tells you when a newer version of the extension or the widget is available, and its **Report a bug**, **Suggest an idea**, and **Get help** buttons open a GitHub form with the version details already filled in.
+
 ## Kodi Picture-in-Picture
 
 Kodi PiP is an optional installer component. It turns Kodi’s own video window into a small, always-on-top window, so the video keeps playing while you use other apps. You can install or repair Kodi and its add-on later from the YTMusicTaskbar shortcut in the Start menu. Elementum, Elementum Burst, and TMDb Helper are optional extras.
@@ -42,13 +45,14 @@ The PiP add-on is also available as a standalone ZIP in [Releases](https://githu
 
 - **Updates:** Automatic checks run about every 12 hours. Set `AutoUpdate` in `Settings.inc` to `Auto`, `Prompt`, or `Off`, or choose **Check for Updates** from the widget menu.
 - **Settings:** Right-click the widget and choose **Widget Settings**, or open `Settings.inc` from the Start menu. Your `Settings.inc` and `Local.inc` are preserved during updates.
+- **Lyrics:** Lyrics come from YouTube Music. For songs it has no timed lyrics for, the widget also looks on [LRCLIB](https://lrclib.net). Add `LyricsLrclib=0` to `Settings.inc` to skip LRCLIB, or `Lyrics=0` to turn lyrics off.
 - **Uninstall:** Go to **Windows Settings → Apps → Installed apps → YTMusicTaskbar → Uninstall**.
 - **Report a problem:** Choose **Report Bug / Send Logs...** from the widget menu. The tool removes sensitive values from diagnostic logs, saves a ZIP on your Desktop, and opens an issue form. Review the report and submit it yourself.
-- **Need help or have an idea?** [Report a bug](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=bug_report.yml) or [suggest a feature](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=feature_request.yml). Please check existing issues first.
+- **Need help or have an idea?** [Report a bug](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=bug_report.yml), [suggest a feature](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=feature_request.yml), or [ask for help](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=question.yml). Please check existing issues first.
 
 ## Privacy and license
 
-The widget and extension exchange playback data over localhost. Some optional features connect to GitHub for updates or download Kodi add-ons from their project repositories. YTMusicTaskbar has no telemetry or project-run account service. Read the full [privacy policy](PRIVACY.md).
+The widget and extension exchange playback data over localhost. Some optional features connect to GitHub for updates, look up song lyrics on YouTube Music and LRCLIB, or download Kodi add-ons from their project repositories. YTMusicTaskbar has no telemetry or project-run account service. Read the full [privacy policy](PRIVACY.md).
 
 YTMusicTaskbar is open source under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) and the [plugin build guide](plugins/src/README.md) for component and source details.
 

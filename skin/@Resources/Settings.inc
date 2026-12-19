@@ -68,6 +68,14 @@ DuckIgnore=
 ; Optional TMDB v3 API key for Kodi Elementum search metadata & artwork (leave blank to use Elementum only):
 TmdbApiKey=
 
+; Song lyrics in time with the music, shown when you hover over the song title (1 = on, 0 = off).
+; They come from YouTube Music (LyricFind, Musixmatch):
+Lyrics=1
+
+; For songs YouTube Music has no timed lyrics for, also look them up on lrclib.net
+; (sends the song title, artist, album and length; 1 = on, 0 = off):
+LyricsLrclib=1
+
 ; Automatic updates from GitHub Releases (SHA-256 verified):
 ;   Auto   = check in background and update automatically while paused/idle
 ;   Prompt = ask before downloading and installing an update

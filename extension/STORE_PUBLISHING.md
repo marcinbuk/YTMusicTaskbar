@@ -13,10 +13,18 @@ powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1
 The package is written to:
 
 ```text
-dist\YTMusicTaskbar-Bridge-v1.0.1.zip
+dist\YTMusicTaskbar-Bridge-v1.1.0.zip
 ```
 
 The version in the filename comes from `manifest.json`. GitHub Actions also builds the extension ZIP when a `v*` release tag is pushed.
+
+### What's new in 1.1.0
+
+- The popup shows **Download** when the taskbar widget is not found, so new users get the installer in one click.
+- The popup shows whether the extension and the widget are up to date, with buttons to update either one.
+- **Report a bug**, **Suggest an idea**, and **Get help** open a GitHub form with the version details filled in.
+- The popup is available in English and Polish.
+- Picture-in-Picture from the widget picks only a tab that is playing, or one paused in the last 5 minutes, so an idle tab no longer opens a random video.
 
 ## 2. Submit or update in a browser store
 
@@ -39,6 +47,7 @@ Use the following copy as a starting point. Review it against the current extens
 - **Host permissions:** The service worker fetches artwork thumbnails from supported media platforms’ image CDNs, resizes them locally with `OffscreenCanvas`, and passes them to the desktop widget over localhost. It does not send requests to a YTMusicTaskbar analytics or backend service.
 - **Content scripts:** Run only on the supported media player sites listed in `manifest.json`. They read playback state and pass playback controls between the page and the local desktop widget.
 - **Remote code:** No. JavaScript is included in the extension package.
+- **Popup requests (no extra permission):** The popup reads the newest release version from the public GitHub API (`api.github.com`, which allows cross-origin requests) and the installed widget version from the desktop app at `ws://127.0.0.1:26539/ext`. Neither request carries playback or personal data.
 
 ### Privacy disclosures
 
@@ -49,4 +58,5 @@ Use the following copy as a starting point. Review it against the current extens
 ### Store assets
 
 - **Icon:** `extension/ytmusic-taskbar-bridge/icons/icon-128.png`
-- **Screenshots:** Capture the real widget, its queue, and the extension popup. Use the dimensions and formats requested by the store at submission time.
+- **Screenshots:** Capture the real widget, its queue, and the extension popup. Use the dimensions and formats requested by the store at submission time (Chrome Web Store: 1280×800 or 640×400, up to 5).
+- **Video:** The Chrome Web Store takes a YouTube link for the promo video, not a file. Upload the recording to YouTube (Public or Unlisted) and paste its link in the listing.

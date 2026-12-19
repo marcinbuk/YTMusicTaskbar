@@ -33,6 +33,7 @@ $required = @(
     "manifest.json", "sw.js", "content.js", "injected.js",
     "popup.html", "popup.css", "popup.js",
     "LICENSE", "THIRD_PARTY_NOTICES.txt",
+    "_locales\en\messages.json", "_locales\pl\messages.json",
     "icons\icon-16.png", "icons\icon-32.png", "icons\icon-48.png", "icons\icon-128.png", "icons\icon-256.png"
 )
 foreach ($rel in $required) {

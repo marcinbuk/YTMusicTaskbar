@@ -1,16 +1,16 @@
 {
-  "version": "2.3.2",
-  "releasedAt": "2026-12-16",
+  "version": "2.4.0",
+  "releasedAt": "2026-12-19",
   "repo": "marcinbuk/YTMusicTaskbar",
   "components": {
-    "skin": "2.3.2",
-    "bridge": "2.3.2",
+    "skin": "2.4.0",
+    "bridge": "2.4.0",
     "queuePlugin": "YTMQueue23.dll",
     "wallPlugin": "YTMWall8.dll",
     "topPlugin": "TaskbarTop7.dll",
     "seekPlugin": "YTMSeek.dll",
     "keySkipPlugin": "YTMKeySkip2.dll",
-    "extension": "1.0.1",
+    "extension": "1.1.0",
     "kodiPip": "4.0.5"
   }
 }

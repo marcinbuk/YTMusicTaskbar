@@ -72,7 +72,7 @@ __declspec(dllimport) HWND __stdcall GetWindow(HWND hWnd, UINT uCmd);
 __declspec(dllimport) BOOL __stdcall SetWindowPos(HWND hWnd, HWND hWndInsertAfter, int X, int Y, int cx, int cy, UINT uFlags);
 
 typedef LPCWSTR (__stdcall *RmReadStringFn)(void* rm, LPCWSTR option, LPCWSTR defValue, BOOL replaceMeasures);
-typedef double (__stdcall *RmReadDoubleFn)(void* rm, LPCWSTR option, double defValue);
+typedef double (__stdcall *RmReadFormulaFn)(void* rm, LPCWSTR option, double defValue);
 typedef void* (__stdcall *RmGetFn)(void* rm, int type);
 typedef void (__stdcall *RmExecuteFn)(void* skin, LPCWSTR command);
 
@@ -93,6 +93,9 @@ typedef HRESULT (__stdcall *UiaGetBoundsFn)(void* self, RECT* rc);
 #define HEAP_ZERO_MEMORY 0x00000008u
 #define GWL_EXSTYLE (-20)
 #define WS_EX_TOPMOST 0x00000008LL
+#define WS_EX_TRANSPARENT 0x00000020LL
+#define WDA_EXCLUDEFROMCAPTURE 0x00000011u
+#define PROCESS_QUERY_LIMITED_INFORMATION 0x1000u
 #define GW_HWNDPREV 3
 #define HWND_TOP ((HWND)0)
 #define HWND_TOPMOST ((HWND)(LONG_PTR)-1)
@@ -124,7 +127,7 @@ static const GUID IID_IUIAutomation = {
 int _fltused = 0;
 
 static RmReadStringFn pRmReadString = 0;
-static RmReadDoubleFn pRmReadDouble = 0;
+static RmReadFormulaFn pRmReadFormula = 0;
 static RmGetFn pRmGet = 0;
 static RmExecuteFn pRmExecute = 0;
 
@@ -279,6 +282,18 @@ static int wcseq(const WCHAR* a, const WCHAR* b) {
   return *a == *b;
 }
 
+static int wcsieq(const WCHAR* a, const WCHAR* b) {
+  if (!a || !b) return 0;
+  while (*a && *b) {
+    WCHAR ca = *a, cb = *b;
+    if (ca >= L'A' && ca <= L'Z') ca += 32;
+    if (cb >= L'A' && cb <= L'Z') cb += 32;
+    if (ca != cb) return 0;
+    a++; b++;
+  }
+  return *a == *b;
+}
+
 static void wcs_copy(WCHAR* dst, int cap, const WCHAR* src) {
   int i = 0;
   while (src[i] && i < cap - 1) { dst[i] = src[i]; i++; }
@@ -307,9 +322,17 @@ static void wcs_append_int(WCHAR* dst, int cap, int v) {
 
 typedef HRESULT (__stdcall *SHQueryUserNotifFn)(int* pquns);
 typedef BOOL (__stdcall *IsIconicFn)(HWND hWnd);
+typedef DWORD (__stdcall *GetWinThreadPidFn)(HWND hWnd, DWORD* lpdwProcessId);
+typedef BOOL (__stdcall *GetWinDispAffFn)(HWND hWnd, DWORD* pdwAffinity);
+typedef HANDLE (__stdcall *OpenProcessFn)(DWORD dwDesiredAccess, BOOL bInheritHandle, DWORD dwProcessId);
+typedef BOOL (__stdcall *QueryFullProcImgFn)(HANDLE hProcess, DWORD dwFlags, WCHAR* lpExeName, DWORD* lpdwSize);
 
 static SHQueryUserNotifFn pSHQueryQuns = 0;
 static IsIconicFn pIsIconic = 0;
+static GetWinThreadPidFn pGetWinThreadPid = 0;
+static GetWinDispAffFn pGetWinDispAff = 0;
+static OpenProcessFn pOpenProcess = 0;
+static QueryFullProcImgFn pQueryFullProcImg = 0;
 static int g_fsApiInit = 0;
 
 static void ensure_fs_api(void) {
@@ -318,7 +341,16 @@ static void ensure_fs_api(void) {
   HMODULE hSh = LoadLibraryW(L"shell32.dll");
   if (hSh) pSHQueryQuns = (SHQueryUserNotifFn)GetProcAddress(hSh, "SHQueryUserNotificationState");
   HMODULE hU32 = GetModuleHandleW(L"user32.dll");
-  if (hU32) pIsIconic = (IsIconicFn)GetProcAddress(hU32, "IsIconic");
+  if (hU32) {
+    pIsIconic = (IsIconicFn)GetProcAddress(hU32, "IsIconic");
+    pGetWinThreadPid = (GetWinThreadPidFn)GetProcAddress(hU32, "GetWindowThreadProcessId");
+    pGetWinDispAff = (GetWinDispAffFn)GetProcAddress(hU32, "GetWindowDisplayAffinity");
+  }
+  HMODULE hK32 = GetModuleHandleW(L"kernel32.dll");
+  if (hK32) {
+    pOpenProcess = (OpenProcessFn)GetProcAddress(hK32, "OpenProcess");
+    pQueryFullProcImg = (QueryFullProcImgFn)GetProcAddress(hK32, "QueryFullProcessImageNameW");
+  }
 }
 
 static int is_shell_or_desktop(const WCHAR* cls) {
@@ -331,6 +363,71 @@ static int is_shell_or_desktop(const WCHAR* cls) {
          wcseq(cls, L"TaskListThumbnailWnd") ||
          wcseq(cls, L"Shell_InputSwitchTopLevelWindow") ||
          wcseq(cls, L"RainmeterMeterWindow");
+}
+
+/* Pure classifier for non-fullscreen shell / screen-capture overlays — exported for unit tests */
+__declspec(dllexport) int IsIgnoredFullscreenWindow(LONG_PTR exStyle, DWORD displayAffinity,
+                                                    LPCWSTR cls, LPCWSTR exeName) {
+  if ((exStyle & WS_EX_TRANSPARENT) != 0) return 1;
+  if (displayAffinity == WDA_EXCLUDEFROMCAPTURE) return 1;
+  if (cls && cls[0]) {
+    if (is_shell_or_desktop(cls) ||
+        wcseq(cls, L"SnipOverlayRootWindow") ||
+        wcseq(cls, L"RecordingAreaIndicatorWindow") ||
+        wcseq(cls, L"ScreenClippingHost") ||
+        wcseq(cls, L"CEF-OSC-WIDGET")) {
+      return 1;
+    }
+  }
+  if (exeName && exeName[0]) {
+    if (wcsieq(exeName, L"snippingtool.exe") ||
+        wcsieq(exeName, L"screenclippinghost.exe") ||
+        wcsieq(exeName, L"nvidia overlay.exe") ||
+        wcsieq(exeName, L"gamebar.exe") ||
+        wcsieq(exeName, L"sharex.exe") ||
+        wcsieq(exeName, L"lightshot.exe") ||
+        wcsieq(exeName, L"greenshot.exe") ||
+        wcsieq(exeName, L"screentogif.exe") ||
+        wcsieq(exeName, L"amdow.exe")) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static void get_window_exe_basename(HWND hwnd, WCHAR* outBuf, int cap) {
+  if (!outBuf || cap <= 0) return;
+  outBuf[0] = 0;
+  if (!hwnd || !pGetWinThreadPid || !pOpenProcess || !pQueryFullProcImg) return;
+  DWORD pid = 0;
+  pGetWinThreadPid(hwnd, &pid);
+  if (!pid) return;
+  HANDLE hProc = pOpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+  if (!hProc) return;
+  WCHAR pathBuf[320];
+  DWORD len = 320;
+  if (pQueryFullProcImg(hProc, 0, pathBuf, &len) && len > 0) {
+    if (len >= 320) len = 319;
+    pathBuf[len] = 0;
+    const WCHAR* base = pathBuf;
+    for (DWORD i = 0; i < len; i++) {
+      if (pathBuf[i] == L'\\' || pathBuf[i] == L'/') base = pathBuf + i + 1;
+    }
+    wcs_copy(outBuf, cap, base);
+  }
+  CloseHandle(hProc);
+}
+
+static int is_ignored_hwnd(HWND hwnd) {
+  LONG_PTR exStyle = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+  DWORD aff = 0;
+  if (pGetWinDispAff) pGetWinDispAff(hwnd, &aff);
+  WCHAR cls[64];
+  cls[0] = 0;
+  GetClassNameW(hwnd, cls, 64);
+  WCHAR exe[64];
+  get_window_exe_basename(hwnd, exe, 64);
+  return IsIgnoredFullscreenWindow(exStyle, aff, cls, exe);
 }
 
 static int is_above_in_zorder(HWND target, HWND ref) {
@@ -348,22 +445,27 @@ __declspec(dllexport) int IsFullscreenRect(LONG fl, LONG ft, LONG fr, LONG fb,
   return (fl <= ml + 2 && ft <= mt + 2 && fr >= mr - 2 && fb >= mb - 2) ? 1 : 0;
 }
 
-static int is_quns_fullscreen_on_taskbar_mon(HWND taskbar) {
+static int is_quns_fullscreen_on_taskbar_mon(HWND skin, HWND taskbar) {
   ensure_fs_api();
   if (!pSHQueryQuns) return 0;
   int qns = 0;
   if (pSHQueryQuns(&qns) != 0) return 0;
-  if (qns == 3) return 1; /* QUNS_RUNNING_D3D_FULL_SCREEN */
-  if (qns == 2 || qns == 4) { /* QUNS_BUSY / QUNS_PRESENTATION_MODE */
+  if (qns == 3) { /* QUNS_RUNNING_D3D_FULL_SCREEN (exclusive fullscreen game) */
     HWND fg = GetForegroundWindow();
-    if (!fg) return 1;
-    if (taskbar) {
-      HMONITOR monTb = MonitorFromWindow(taskbar, MONITOR_DEFAULTTOPRIMARY);
-      HMONITOR monFg = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
-      if (monFg != monTb) return 0;
+    if (fg && fg != skin && fg != taskbar) {
+      if (is_ignored_hwnd(fg)) return 0;
+      if (taskbar) {
+        HMONITOR monTb = MonitorFromWindow(taskbar, MONITOR_DEFAULTTOPRIMARY);
+        HMONITOR monFg = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
+        if (monFg != monTb) return 0;
+      }
     }
     return 1;
   }
+  /* QUNS_BUSY (2) is also raised by click-through screen-recording borders such as
+     Windows Snipping Tool's RecordingAreaIndicatorWindow even when the active window
+     is a normal desktop app. Borderless fullscreen games, videos, and presentations
+     are verified directly against the foreground window in is_fullscreen_active(). */
   return 0;
 }
 
@@ -373,11 +475,7 @@ static int is_fullscreen_active(HWND skin, HWND taskbar) {
   if (!fg || fg == skin || fg == taskbar) return 0;
   if (!IsWindowVisible(fg)) return 0;
   if (pIsIconic && pIsIconic(fg)) return 0;
-
-  WCHAR cls[64];
-  cls[0] = 0;
-  GetClassNameW(fg, cls, 64);
-  if (is_shell_or_desktop(cls)) return 0;
+  if (is_ignored_hwnd(fg)) return 0;
 
   HMONITOR monTaskbar = MonitorFromWindow(taskbar, MONITOR_DEFAULTTOPRIMARY);
   HMONITOR monFg = MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST);
@@ -597,7 +695,7 @@ __declspec(dllexport) void Initialize(void** data, void* rm) {
   HMODULE hRm = GetModuleHandleW(L"Rainmeter.dll");
   if (hRm) {
     if (!pRmReadString) pRmReadString = (RmReadStringFn)GetProcAddress(hRm, "RmReadString");
-    if (!pRmReadDouble) pRmReadDouble = (RmReadDoubleFn)GetProcAddress(hRm, "RmReadDouble");
+    if (!pRmReadFormula) pRmReadFormula = (RmReadFormulaFn)GetProcAddress(hRm, "RmReadFormula");
     if (!pRmGet) pRmGet = (RmGetFn)GetProcAddress(hRm, "RmGet");
     if (!pRmExecute) pRmExecute = (RmExecuteFn)GetProcAddress(hRm, "RmExecute");
   }
@@ -630,15 +728,15 @@ __declspec(dllexport) void Initialize(void** data, void* rm) {
 __declspec(dllexport) void Reload(void* data, void* rm, double* maxValue) {
   (void)maxValue;
   MeasureData* m = (MeasureData*)data;
-  if (!m || !pRmReadDouble) return;
-  int mw = (int)pRmReadDouble(rm, L"MaxTextW", 80.0);
+  if (!m || !pRmReadFormula) return;
+  int mw = (int)pRmReadFormula(rm, L"MaxTextW", 80.0);
   if (mw >= 28 && mw <= 400) m->maxTextW = mw;
-  m->offsetX = (int)pRmReadDouble(rm, L"OffsetX", 2.0);
-  int g = (int)pRmReadDouble(rm, L"Gap", 8.0);
+  m->offsetX = (int)pRmReadFormula(rm, L"OffsetX", 2.0);
+  int g = (int)pRmReadFormula(rm, L"Gap", 8.0);
   if (g >= 2 && g <= 40) m->gap = g;
-  m->cfgScale = pRmReadDouble(rm, L"Scale", 0.0);
-  m->hideOnFullscreen = ((int)pRmReadDouble(rm, L"HideOnFullscreen", 1.0) != 0) ? 1 : 0;
-  m->showPip = ((int)pRmReadDouble(rm, L"ShowPip", 0.0) != 0) ? 1 : 0;
+  m->cfgScale = pRmReadFormula(rm, L"Scale", 0.0);
+  m->hideOnFullscreen = ((int)pRmReadFormula(rm, L"HideOnFullscreen", 1.0) != 0) ? 1 : 0;
+  m->showPip = ((int)pRmReadFormula(rm, L"ShowPip", 0.0) != 0) ? 1 : 0;
   m->lastStage = -1;
   m->lastEffTextW = -1;
   m->lastShowPip = -1;
@@ -686,7 +784,7 @@ __declspec(dllexport) double Update(void* data) {
   if (m->hideOnFullscreen) {
     if (!tbVisible) {
       wantHideFs = 1;
-    } else if (is_quns_fullscreen_on_taskbar_mon(taskbar) || is_fullscreen_active(m->hwnd, taskbar)) {
+    } else if (is_quns_fullscreen_on_taskbar_mon(m->hwnd, taskbar) || is_fullscreen_active(m->hwnd, taskbar)) {
       wantHideFs = 1;
     }
   }

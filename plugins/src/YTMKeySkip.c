@@ -117,7 +117,7 @@ __declspec(dllimport) UINT __stdcall GetRawInputData(HANDLE hRawInput, UINT uiCo
 __declspec(dllimport) short __stdcall GetAsyncKeyState(int vKey);
 
 typedef LPCWSTR (__stdcall *RmReadStringFn)(void* rm, LPCWSTR option, LPCWSTR defValue, BOOL replaceMeasures);
-typedef double (__stdcall *RmReadDoubleFn)(void* rm, LPCWSTR option, double defValue);
+typedef double (__stdcall *RmReadFormulaFn)(void* rm, LPCWSTR option, double defValue);
 typedef void* (__stdcall *RmGetFn)(void* rm, int type);
 typedef void (__stdcall *RmExecuteFn)(void* skin, LPCWSTR command);
 
@@ -148,7 +148,7 @@ static int g_csInit = 0;
 static int g_instCount = 0;
 
 static RmReadStringFn pRmReadString = 0;
-static RmReadDoubleFn pRmReadDouble = 0;
+static RmReadFormulaFn pRmReadFormula = 0;
 static RmGetFn pRmGet = 0;
 static RmExecuteFn pRmExecute = 0;
 
@@ -395,7 +395,7 @@ __declspec(dllexport) void Initialize(void** data, void* rm) {
   HMODULE hRm = GetModuleHandleW(L"Rainmeter.dll");
   if (hRm) {
     if (!pRmReadString) pRmReadString = (RmReadStringFn)GetProcAddress(hRm, "RmReadString");
-    if (!pRmReadDouble) pRmReadDouble = (RmReadDoubleFn)GetProcAddress(hRm, "RmReadDouble");
+    if (!pRmReadFormula) pRmReadFormula = (RmReadFormulaFn)GetProcAddress(hRm, "RmReadFormula");
     if (!pRmGet) pRmGet = (RmGetFn)GetProcAddress(hRm, "RmGet");
     if (!pRmExecute) pRmExecute = (RmExecuteFn)GetProcAddress(hRm, "RmExecute");
   }
@@ -418,7 +418,7 @@ __declspec(dllexport) void Reload(void* data, void* rm, double* maxValue) {
 
   WCHAR prevBuf[64], nextBuf[64];
   LPCWSTR s;
-  int en = pRmReadDouble ? (((int)pRmReadDouble(rm, L"Enabled", 1.0) != 0) ? 1 : 0) : 1;
+  int en = pRmReadFormula ? (((int)pRmReadFormula(rm, L"Enabled", 1.0) != 0) ? 1 : 0) : 1;
   m->enabled = en;
 
   s = pRmReadString(rm, L"PrevKey", L"PGUP", 1);

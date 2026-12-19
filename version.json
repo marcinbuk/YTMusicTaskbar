@@ -7,9 +7,9 @@
     "bridge": "2.3.2",
     "queuePlugin": "YTMQueue22.dll",
     "wallPlugin": "YTMWall8.dll",
-    "topPlugin": "TaskbarTop6.dll",
+    "topPlugin": "TaskbarTop7.dll",
     "seekPlugin": "YTMSeek.dll",
-    "keySkipPlugin": "YTMKeySkip.dll",
+    "keySkipPlugin": "YTMKeySkip2.dll",
     "extension": "1.0.1",
     "kodiPip": "4.0.5"
   }

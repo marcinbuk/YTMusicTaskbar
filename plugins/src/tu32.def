@@ -1,0 +1,13 @@
+LIBRARY user32.dll
+EXPORTS
+FindWindowW
+IsWindow
+IsWindowVisible
+GetForegroundWindow
+GetClassNameW
+MonitorFromWindow
+GetMonitorInfoW
+GetWindowRect
+GetWindowLongPtrW
+GetWindow
+SetWindowPos

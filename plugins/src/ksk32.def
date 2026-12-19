@@ -1,0 +1,15 @@
+LIBRARY kernel32.dll
+EXPORTS
+GetModuleHandleW
+GetProcAddress
+GetProcessHeap
+HeapAlloc
+HeapFree
+InitializeCriticalSection
+DeleteCriticalSection
+EnterCriticalSection
+LeaveCriticalSection
+CreateThread
+CloseHandle
+WaitForSingleObject
+GetTickCount64

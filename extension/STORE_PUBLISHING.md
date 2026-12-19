@@ -18,14 +18,12 @@ dist\YTMusicTaskbar-Bridge-v1.0.1.zip
 
 The version in the filename comes from `manifest.json`. GitHub Actions also builds the extension ZIP when a `v*` release tag is pushed.
 
-## 2. Submit it to a browser store
+## 2. Submit or update in a browser store
 
+- **Chrome Web Store (published):** [YTMusicTaskbar Bridge](https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak) — upload new ZIPs via the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) (Package → Upload new package).
 - **Microsoft Edge Add-ons:** [Partner Center](https://partner.microsoft.com/dashboard/microsoftedge)
-- **Chrome Web Store:** [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole)
 
-Create a developer account, start a new extension listing, and upload the ZIP. Check each store’s current registration requirements and fees before publishing.
-
-After approval, add the listing URL to the `ExtStoreUrl` constant in `installer/YTMusicTaskbar.iss`. The installer can then open the store listing at the end of setup.
+The live Chrome Web Store listing URL is configured as the default `ExtStoreUrl` in `installer/YTMusicTaskbar.iss`, so the installer Finish page opens the store listing directly.
 
 ## 3. Suggested listing details
 

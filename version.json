@@ -5,7 +5,7 @@
   "components": {
     "skin": "2.3.2",
     "bridge": "2.3.2",
-    "queuePlugin": "YTMQueue22.dll",
+    "queuePlugin": "YTMQueue23.dll",
     "wallPlugin": "YTMWall8.dll",
     "topPlugin": "TaskbarTop7.dll",
     "seekPlugin": "YTMSeek.dll",

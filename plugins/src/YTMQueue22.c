@@ -179,6 +179,11 @@ __declspec(dllimport) LRESULT __stdcall CallWindowProcW(WNDPROC prev, HWND hWnd,
 __declspec(dllimport) LRESULT __stdcall DefWindowProcW(HWND hWnd, UINT msg, WPARAM wp, LPARAM lp);
 __declspec(dllimport) UINT_PTR __stdcall SetTimer(HWND hWnd, UINT_PTR id, UINT ms, void* fn);
 __declspec(dllimport) BOOL __stdcall KillTimer(HWND hWnd, UINT_PTR id);
+__declspec(dllimport) HWND __stdcall SetCapture(HWND hWnd);
+__declspec(dllimport) BOOL __stdcall ReleaseCapture(void);
+__declspec(dllimport) HWND __stdcall GetCapture(void);
+__declspec(dllimport) HANDLE __stdcall LoadCursorW(HMODULE hInstance, LPCWSTR name);
+__declspec(dllimport) HANDLE __stdcall SetCursor(HANDLE cursor);
 __declspec(dllimport) BOOL __stdcall OpenClipboard(HWND hWnd);
 __declspec(dllimport) BOOL __stdcall CloseClipboard(void);
 __declspec(dllimport) HANDLE __stdcall GetClipboardData(UINT fmt);
@@ -193,6 +198,9 @@ __declspec(dllimport) int __stdcall connect(UINT_PTR s, const void* name, int na
 #define WM_KEYDOWN 0x0100u
 #define WM_CHAR 0x0102u
 #define WM_TIMER 0x0113u
+#define WM_MOUSEMOVE 0x0200u
+#define WM_LBUTTONUP 0x0202u
+#define WM_CAPTURECHANGED 0x0215u
 #define CF_UNICODETEXT 13u
 #define PROCESS_QUERY_LIMITED_INFORMATION 0x1000u
 #ifndef BRIDGE_CTL_PORT
@@ -377,6 +385,31 @@ static QueueChannel* g_sChan = (QueueChannel*)0;
 static int g_hiRow = -1;   /* list row highlighted with the arrow keys */
 static int g_hiVis = -1;   /* ... and its row in the popup */
 static KbHook g_kb[4];
+
+/* Drag and drop in the queue popup (see drag_start) */
+#define DRAG_TIMER_ID 0x59544D32u
+#define DRAG_TICK_MS 40u
+#define DRAG_START_PX 6
+#define DRAG_PENDING_MS 2500ULL
+typedef struct {
+  int active;   /* the button went down on a queue row */
+  int moved;    /* the mouse moved far enough: a drag, not a click */
+  int srcIdx;   /* list index of the dragged song */
+  int srcOrig;  /* its number on the bridge side */
+  int shownGap; /* visible row the drop line is drawn above, -1 = hidden */
+  long startY;  /* screen y where the button went down */
+  int listTop;  /* list position in unscaled skin units */
+  int pitch;
+  int totalH;
+  HWND hwnd;
+  void* skin;
+  ULONGLONG lastScrollMs;
+  WCHAR title[STR_CAP];
+  WCHAR artist[STR_CAP];
+} QueueDrag;
+static QueueDrag g_drag;
+static QueueItem g_dragTmp;
+static ULONGLONG g_dropPendingUntil = 0; /* after a drop, until the bridge sends the new queue (g_cs) */
 static int g_pinnedDll = 0;
 
 static SrcItem g_src[SRC_MAX];
@@ -905,6 +938,7 @@ static void parse_queue_payload(QueueChannel* ch, const char* data, int len) {
   parse_items_payload(ch->items, MAX_QUEUE_ITEMS, &ch->count, &ch->offset, &ch->selectedPos, data, len, 1);
   EnterCriticalSection(&g_cs);
   ch->loadingUntilMs = 0;
+  if (ch == &g_pearCh) g_dropPendingUntil = 0; /* rows carry the new numbers again */
   LeaveCriticalSection(&g_cs);
 }
 
@@ -1934,6 +1968,241 @@ static void kb_clear_highlight(void* skin) {
   if (vis >= 0) kb_row_hover(skin, vis, 0);
 }
 
+/* ------------------------------------------------------------------
+   Drag and drop in the queue: hold a song, move it and let go where it
+   should play. The popup window is already subclassed (kb_wnd_proc) and
+   holds the mouse during a drag, so the release reaches the plugin and
+   not the row or button under the cursor.
+   ------------------------------------------------------------------ */
+static int drop_pending_locked(void) {
+  return g_dropPendingUntil && GetTickCount64() < g_dropPendingUntil;
+}
+
+static int drag_view_ok(ViewRef* v) {
+  return v->mode == 0 && v->q == &g_pearCh && g_pearCh.clientSock != INVALID_SOCKET && v->arr && v->cnt > 1;
+}
+
+static LPCWSTR skip_int_w(LPCWSTR s) {
+  while (*s == L' ' || *s == L'\t') s++;
+  if (*s == L'-') s++;
+  while (*s >= L'0' && *s <= L'9') s++;
+  return s;
+}
+
+/* Cursor height in unscaled skin units below the top of the list; 0 when it is off the popup sideways */
+static int drag_cursor(double* yy) {
+  POINT pt;
+  RECT rc;
+  if (!g_drag.hwnd || !GetCursorPos(&pt) || !GetWindowRect(g_drag.hwnd, &rc)) return 0;
+  long h = rc.bottom - rc.top;
+  if (h <= 0 || g_drag.totalH <= 0 || pt.x < rc.left || pt.x >= rc.right) return 0;
+  double unit = (double)h / (double)g_drag.totalH;
+  *yy = (double)(pt.y - rc.top) / unit - (double)g_drag.listTop;
+  return 1;
+}
+
+/* Where the dragged song is now: the queue can change while the button is held */
+static int drag_src_locked(ViewRef* v) {
+  int i = g_drag.srcIdx;
+  if (i >= 0 && i < v->cnt && v->arr[i].origIdx == g_drag.srcOrig && wcs_ieq(v->arr[i].title, g_drag.title)) return i;
+  int best = -1, bestD = 0;
+  for (int j = 0; j < v->cnt; j++) {
+    if (!wcs_ieq(v->arr[j].title, g_drag.title) || !wcs_ieq(v->arr[j].artist, g_drag.artist)) continue;
+    int d = j > i ? j - i : i - j;
+    if (best < 0 || d < bestD) { best = j; bestD = d; }
+  }
+  return best;
+}
+
+/* List index the song would land before, or -1 when letting go there changes nothing */
+static int drag_target_locked(ViewRef* v, int src, double yy) {
+  if (src < 0 || src >= v->cnt || v->arr[src].selected) return -1;
+  double t = yy / (double)g_drag.pitch + 0.5;
+  int g = t <= 0.0 ? 0 : (int)t;
+  int vis = v->cnt - *v->pOff;
+  if (vis > VISIBLE_ROWS) vis = VISIBLE_ROWS;
+  if (vis < 0) vis = 0;
+  if (g > vis) g = vis;
+  int at = *v->pOff + g;
+  return (at == src || at == src + 1) ? -1 : at;
+}
+
+/* Show the move at once; the bridge sends the real queue right after */
+static void move_row_locked(ViewRef* v, int from, int before) {
+  int to = before > from ? before - 1 : before;
+  if (from < 0 || from >= v->cnt || to < 0 || to >= v->cnt || to == from) return;
+  copy_mem(&g_dragTmp, &v->arr[from], sizeof(QueueItem));
+  if (from < to) {
+    for (int i = from; i < to; i++) copy_mem(&v->arr[i], &v->arr[i + 1], sizeof(QueueItem));
+  } else {
+    for (int i = from; i > to; i--) copy_mem(&v->arr[i], &v->arr[i - 1], sizeof(QueueItem));
+  }
+  copy_mem(&v->arr[to], &g_dragTmp, sizeof(QueueItem));
+  *v->pSel = -1;
+  for (int i = 0; i < v->cnt; i++) {
+    if (v->arr[i].selected) { *v->pSel = i; break; }
+  }
+}
+
+static void drag_show_gap(int vis, int refreshAll) {
+  if (!pRmExecute || !g_drag.skin || (vis == g_drag.shownGap && !refreshAll)) return;
+  g_drag.shownGap = vis;
+  WCHAR b[128];
+  wcs_copy(b, 128, L"[!SetVariable DropGap \"");
+  wcs_append_int(b, 128, vis);
+  wcs_append(b, 128, refreshAll ? L"\"][!UpdateMeasure *][!UpdateMeter *][!Redraw]" : L"\"][!UpdateMeter MeterDropLine][!Redraw]");
+  pRmExecute(g_drag.skin, b);
+}
+
+static void drag_set_cursor(void) {
+  static HANDLE cur = (HANDLE)0;
+  if (!cur) cur = LoadCursorW((HMODULE)0, (LPCWSTR)(UINT_PTR)32646u); /* IDC_SIZEALL */
+  if (cur) SetCursor(cur);
+}
+
+static int drag_scroll(int dir) {
+  EnterCriticalSection(&g_cs);
+  ViewRef v;
+  get_view(&v);
+  int before = *v.pOff;
+  LeaveCriticalSection(&g_cs);
+  scroll_view(dir);
+  EnterCriticalSection(&g_cs);
+  get_view(&v);
+  int changed = (*v.pOff != before) ? 1 : 0;
+  LeaveCriticalSection(&g_cs);
+  return changed;
+}
+
+static void drag_end(int drop) {
+  if (!g_drag.active) return;
+  HWND hwnd = g_drag.hwnd;
+  void* skin = g_drag.skin;
+  int moved = g_drag.moved;
+  int sent = 0;
+  double yy = 0.0;
+  if (drop && moved && drag_cursor(&yy)) {
+    EnterCriticalSection(&g_cs);
+    ViewRef v;
+    get_view(&v);
+    if (drag_view_ok(&v)) {
+      int src = drag_src_locked(&v);
+      int at = drag_target_locked(&v, src, yy);
+      if (at >= 0) {
+        char cmd[48];
+        int k = append_a(cmd, 0, 48, "QMOVETO ");
+        k += int_to_ascii(v.arr[src].origIdx, cmd + k);
+        k = append_a(cmd, k, 48, " ");
+        int_to_ascii(at < v.cnt ? v.arr[at].origIdx : -1, cmd + k);
+        if (ws_send_text(g_pearCh.clientSock, cmd) >= 0) {
+          move_row_locked(&v, src, at);
+          g_dropPendingUntil = GetTickCount64() + DRAG_PENDING_MS;
+          sent = 1;
+        }
+      }
+    }
+    LeaveCriticalSection(&g_cs);
+  }
+  /* clear the state before ReleaseCapture: it sends WM_CAPTURECHANGED */
+  g_drag.active = 0;
+  g_drag.moved = 0;
+  g_drag.hwnd = (HWND)0;
+  if (hwnd) {
+    KillTimer(hwnd, DRAG_TIMER_ID);
+    if (GetCapture() == hwnd) ReleaseCapture();
+  }
+  if (moved) {
+    g_drag.skin = skin;
+    g_drag.shownGap = -2;
+    drag_show_gap(-1, sent);
+  }
+  g_drag.skin = (void*)0;
+  g_drag.shownGap = -1;
+}
+
+/* Mouse moved, the list scrolled or the edge timer ticked: start the drag or move the drop line */
+static void drag_update(int tick) {
+  if (!g_drag.active) return;
+  if (!g_drag.moved) {
+    POINT pt;
+    if (!GetCursorPos(&pt)) return;
+    long dy = pt.y - g_drag.startY;
+    if (dy < 0) dy = -dy;
+    if (dy < DRAG_START_PX) return;
+    g_drag.moved = 1;
+    kb_clear_highlight(g_drag.skin);
+    SetTimer(g_drag.hwnd, DRAG_TIMER_ID, DRAG_TICK_MS, (void*)0);
+  }
+  drag_set_cursor();
+  double yy = 0.0;
+  int inside = drag_cursor(&yy);
+  int scrolled = 0;
+  if (inside && tick) {
+    /* near the top or bottom edge of the list it scrolls, faster further out */
+    double listH = (double)(VISIBLE_ROWS * g_drag.pitch);
+    double edge = (double)g_drag.pitch / 3.0;
+    int dir = yy < edge ? -1 : (yy > listH - edge ? 1 : 0);
+    if (dir) {
+      double out = dir < 0 ? edge - yy : yy - (listH - edge);
+      ULONGLONG wait = out > (double)g_drag.pitch ? 45ULL : 110ULL;
+      ULONGLONG now = GetTickCount64();
+      if (now - g_drag.lastScrollMs >= wait) {
+        g_drag.lastScrollMs = now;
+        scrolled = drag_scroll(dir);
+      }
+    }
+  }
+  int vis = -1;
+  EnterCriticalSection(&g_cs);
+  ViewRef v;
+  get_view(&v);
+  if (inside && drag_view_ok(&v)) {
+    int at = drag_target_locked(&v, drag_src_locked(&v), yy);
+    if (at >= 0) vis = at - *v.pOff;
+  }
+  LeaveCriticalSection(&g_cs);
+  drag_show_gap(vis, scrolled);
+}
+
+/* LeftMouseDownAction of a queue row: "DragStart <row> <list top> <row pitch> <popup height>", unscaled */
+static void drag_start(MeasureData* m, LPCWSTR a) {
+  if (g_drag.active) drag_end(0);
+  int row = parse_int_w(a, -1);
+  a = skip_int_w(a);
+  int top = parse_int_w(a, -1);
+  a = skip_int_w(a);
+  int pitch = parse_int_w(a, 0);
+  a = skip_int_w(a);
+  int total = parse_int_w(a, 0);
+  POINT pt;
+  if (row < 0 || row >= VISIBLE_ROWS || top < 0 || pitch <= 0 || total <= 0) return;
+  if (!m->hwnd || !m->skin || !kb_find(m->hwnd) || !GetCursorPos(&pt)) return;
+  EnterCriticalSection(&g_cs);
+  ViewRef v;
+  get_view(&v);
+  int idx = *v.pOff + row;
+  int ok = drag_view_ok(&v) && idx < v.cnt && !v.arr[idx].selected && !drop_pending_locked();
+  if (ok) {
+    g_drag.srcIdx = idx;
+    g_drag.srcOrig = v.arr[idx].origIdx;
+    wcs_copy(g_drag.title, STR_CAP, v.arr[idx].title);
+    wcs_copy(g_drag.artist, STR_CAP, v.arr[idx].artist);
+  }
+  LeaveCriticalSection(&g_cs);
+  if (!ok) return;
+  g_drag.moved = 0;
+  g_drag.shownGap = -1;
+  g_drag.startY = pt.y;
+  g_drag.listTop = top;
+  g_drag.pitch = pitch;
+  g_drag.totalH = total;
+  g_drag.hwnd = m->hwnd;
+  g_drag.skin = m->skin;
+  g_drag.lastScrollMs = 0;
+  g_drag.active = 1;
+  SetCapture(m->hwnd);
+}
+
 static void search_changed_locked(HWND hwnd) {
   g_sText[g_sLen] = 0;
   g_sSeq++;
@@ -2144,10 +2413,40 @@ static LRESULT __stdcall kb_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) 
   WNDPROC prev = kb->prev;
   void* skin = kb->skin;
   if (msg == WM_NCDESTROY) {
+    if (g_drag.hwnd == hwnd) {
+      g_drag.active = 0;
+      g_drag.moved = 0;
+      g_drag.hwnd = (HWND)0;
+      g_drag.skin = (void*)0;
+    }
     kb->hwnd = (HWND)0;
     kb->skin = (void*)0;
     SetWindowLongPtrW(hwnd, GWLP_WNDPROC, (LONG_PTR)prev);
   } else if (skin) {
+    if (g_drag.active && g_drag.hwnd == hwnd) {
+      if (msg == WM_LBUTTONUP) {
+        if (g_drag.moved) {
+          drag_end(1); /* the drop: no row or button under the cursor gets this release */
+          return 0;
+        }
+        drag_end(0); /* a plain click: the row plays the song as before */
+      } else if (msg == WM_MOUSEMOVE) {
+        LRESULT r = CallWindowProcW(prev, hwnd, msg, wp, lp);
+        drag_update(0);
+        return r;
+      } else if (msg == WM_TIMER && wp == DRAG_TIMER_ID) {
+        drag_update(1);
+        return 0;
+      } else if (msg == WM_CAPTURECHANGED && (HWND)lp != hwnd) {
+        drag_end(0);
+      } else if (msg == WM_KEYDOWN && wp == 0x1B) {
+        drag_end(0); /* Esc cancels the drag and keeps the popup open */
+        return 0;
+      }
+    } else if (msg == WM_TIMER && wp == DRAG_TIMER_ID) {
+      KillTimer(hwnd, DRAG_TIMER_ID);
+      return 0;
+    }
     if (msg == WM_CHAR) {
       kb_on_char(hwnd, skin, (WCHAR)wp);
       return 0;
@@ -2193,6 +2492,10 @@ static void kb_install(HWND hwnd, void* skin) {
 static void kb_uninstall(HWND hwnd) {
   KbHook* kb = kb_find(hwnd);
   if (!kb) return;
+  if (g_drag.hwnd == hwnd) {
+    g_drag.skin = (void*)0; /* the skin is going away: no bangs */
+    drag_end(0);
+  }
   kb->skin = (void*)0;
   if (!IsWindow(hwnd)) {
     kb->hwnd = (HWND)0;
@@ -3265,12 +3568,16 @@ __declspec(dllexport) void ExecuteBang(void* data, LPCWSTR args) {
     get_view(&v);
     if (row >= 0) play_row_locked(&v, *v.pOff + row);
     LeaveCriticalSection(&g_cs);
+  } else if (wcs_istartswith(args, L"DragStart ")) {
+    drag_start(m, args + 10);
   } else if (wcs_ieq(args, L"ScrollDown")) {
     scroll_view(3);
     kb_clear_highlight(m->skin);
+    if (g_drag.moved) drag_update(0);
   } else if (wcs_ieq(args, L"ScrollUp")) {
     scroll_view(-3);
     kb_clear_highlight(m->skin);
+    if (g_drag.moved) drag_update(0);
   } else if (wcs_ieq(args, L"PageDown")) {
     scroll_view(24);
     kb_clear_highlight(m->skin);
@@ -3379,7 +3686,8 @@ __declspec(dllexport) void ExecuteBang(void* data, LPCWSTR args) {
     ViewRef v;
     get_view(&v);
     int idx = *v.pOff + row;
-    if (row >= 0 && v.mode == 0 && v.q == &g_pearCh && g_pearCh.clientSock != INVALID_SOCKET && v.arr && idx >= 0 && idx < v.cnt) {
+    /* right after a drop the rows still carry the old numbers until the bridge sends the new queue */
+    if (row >= 0 && v.mode == 0 && v.q == &g_pearCh && g_pearCh.clientSock != INVALID_SOCKET && v.arr && idx >= 0 && idx < v.cnt && !drop_pending_locked()) {
       char cmd[48];
       int k = append_a(cmd, 0, 48, isRem ? "QREMOVE " : isUp ? "QMOVEUP " : "QMOVENEXT ");
       int_to_ascii(v.arr[idx].origIdx, cmd + k);
@@ -3508,6 +3816,7 @@ __declspec(dllexport) void ExecuteBang(void* data, LPCWSTR args) {
   } else if (wcs_ieq(args, L"MarkClosed")) {
     g_lastPopupCloseMs = GetTickCount64();
     g_volDragging = 0;
+    drag_end(0);
     EnterCriticalSection(&g_cs);
     leave_xview_locked(); /* the next time it opens, start with the queue */
     LeaveCriticalSection(&g_cs);

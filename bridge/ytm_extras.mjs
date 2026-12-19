@@ -1,4 +1,4 @@
-// Extras for ytm_pear_bridge.mjs (popup = Queue\Queue.ini, plugin = YTMQueue22.dll):
+// Extras for ytm_pear_bridge.mjs (popup = Queue\Queue.ini, plugin = YTMQueue23.dll):
 //   1. song/artist search in the popup          4. music comes back after a film or stream stops
 //   2. recently played                          5. quieter music while a full-screen game is in front
 //   3. adding the playing song to a playlist    6. sleep timer (music, Kodi, browser)
@@ -28,6 +28,10 @@ const NOT_GAMES = [
 
 // ---------------------------------------------------------------- text and search results
 const runsText = (o) => (o ? (Array.isArray(o.runs) ? o.runs.map((r) => r.text || "").join("") : String(o.simpleText || "")) : "");
+// Artists are separate runs; YouTube writes the link before the last one in the app language ("i" / "oraz"): show "&"
+const AMP_RUNS = new Set([" i ", " oraz "]);
+const runsTextAmp = (o) => (Array.isArray(o?.runs) ? o.runs.map((r) => (!r?.navigationEndpoint && AMP_RUNS.has(r?.text) ? " & " : r?.text || "")).join("") : runsText(o));
+const ampArtists = (a) => String(a || "").replace(/ (?:i|oraz) /g, " & ");
 
 const normText = (s) => String(s || "")
   .toLowerCase()
@@ -56,7 +60,7 @@ function songFromRow(r) {
     r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId || "",
   );
   if (!title || !vid) return null;
-  const parts = runsText(cols[1]).split("•").map((s) => s.trim()).filter(Boolean);
+  const parts = runsTextAmp(cols[1]).split("•").map((s) => s.trim()).filter(Boolean);
   let dur = "";
   if (/^\d{1,3}(:\d{2}){1,2}$/.test(parts[parts.length - 1] || "")) dur = parts.pop();
   const artists = [];
@@ -574,7 +578,7 @@ export function createExtras(ctx) {
     const now = Date.now();
     const rows = historyView.map((x) => {
       const cur = Boolean(state.videoId) && x.v === state.videoId;
-      return { sel: cur, dur: cur ? "now" : agoLabel(x.at, now), title: x.t, artist: x.a, cover: x.c };
+      return { sel: cur, dur: cur ? "now" : agoLabel(x.at, now), title: x.t, artist: ampArtists(x.a), cover: x.c };
     });
     send(`HISTORY\n${rowsText(rows)}`);
   }
@@ -1078,6 +1082,43 @@ export function createExtras(ctx) {
     });
   }
 
+  // Drag and drop in the queue popup: "QMOVETO <idx> <idx of the song to land before | -1 = end>".
+  // The popup has already moved the row, so every outcome ends by sending the real queue again.
+  async function moveInQueueTo(arg) {
+    const [srcIdx, beforeIdx] = String(arg || "").trim().split(/\s+/).map((x) => parseInt(x, 10));
+    if (!Number.isFinite(srcIdx) || !Number.isFinite(beforeIdx) || !state.pearAlive) return;
+    await runQMut(async () => {
+      try {
+        const found = findQueueEntry(srcIdx);
+        if (!found || !found.item?.vid || found.pos < 0) return;
+        const before = beforeIdx >= 0 ? findQueueEntry(beforeIdx) : null;
+        if (beforeIdx >= 0 && (!before || !before.item?.vid || before.pos < 0)) return;
+        const to = before ? (before.pos > found.pos ? before.pos - 1 : before.pos) : found.total - 1;
+        if (to === found.pos) return;
+        const vid = found.item.vid;
+        const title = cleanField(found.item.title || "");
+        const res = await pearFetch("/api/v1/queue-move-to", "POST", { videoId: vid, index: found.pos, beforeVideoId: before ? before.item.vid : "", to }, 8000);
+        if (res.status === 404) {
+          if (found.total <= 45) {
+            const pr = await pearFetch(`/api/v1/queue/${found.pos}`, "PATCH", { toIndex: to }, 5000);
+            if (pr.ok) { logLine(`queue move-to (legacy): ${vid} ${found.pos} -> ${to}`); return; }
+          }
+          note("Restart YouTube Music", 5000);
+          return;
+        }
+        if (!res.ok || !res.data?.ok) {
+          if (res.data?.reason === "is-current") { note("Currently playing", 2000); return; }
+          logLine(`queue move-to failed (${vid}): ${res.data?.reason || res.err || res.status}`);
+          note("Failed to move track", 2600);
+          return;
+        }
+        if (!res.data.noop) logLine(`queue move-to: ${vid} "${title}" ${res.data.from} -> ${res.data.to}`);
+      } finally {
+        await ctx.syncQueue(true);
+      }
+    });
+  }
+
   let savingQueue = false;
   function defaultQueueTitle() {
     const d = new Date();
@@ -1235,6 +1276,7 @@ export function createExtras(ctx) {
       case "QREMOVE": guard("queue-remove", removeFromQueue)(arg); return true;
       case "QMOVEUP": guard("queue-move", moveInQueue)(arg, "up"); return true;
       case "QMOVENEXT": guard("queue-move", moveInQueue)(arg, "next"); return true;
+      case "QMOVETO": guard("queue-move", moveInQueueTo)(arg); return true;
       case "QSAVE": {
         if (arg) guard("save-queue", saveQueuePlaylist)(arg, false);
         else guard("save-queue", openSaveQueuePrompt)();

@@ -1,6 +1,7 @@
 @echo off
 chcp 65001 >nul
-setlocal EnableDelayedExpansion
+rem No delayed expansion: it would eat the "!" of "!RefreshApp" below and start a second Rainmeter instead of refreshing it
+setlocal
 set "BRIDGE_DIR=%~dp0"
 set "BRIDGE=%BRIDGE_DIR%ytm_pear_bridge.vbs"
 set "YTMVBS=%BRIDGE_DIR%ytm_daemon.vbs"

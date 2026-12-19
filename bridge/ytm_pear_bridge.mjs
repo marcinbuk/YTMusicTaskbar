@@ -1,5 +1,5 @@
 // Background bridge connecting YouTube Music Desktop (Pear Desktop) to the Rainmeter taskbar widget
-// Serves WebNowPlaying (port 8974, rev 3) and YTMQueue22 (port 8976: queue, playlists, controls, covers)
+// Serves WebNowPlaying (port 8974, rev 3) and YTMQueue23 (port 8976: queue, playlists, controls, covers)
 // Kodi (JSON-RPC 127.0.0.1:9090) appears as a secondary player; music and Kodi auto-pause each other.
 import net from "node:net";
 import http from "node:http";
@@ -464,6 +464,11 @@ function setPosAnchor(sec) {
   state.posAnchorVal = s;
   state.posAnchorTime = Date.now();
   state.position = Math.round(s);
+}
+
+// YouTube writes the link before the last artist in the app language ("A, B i C" in the player, "A, B oraz C" in the queue): show "A, B & C"
+function ampArtists(a) {
+  return String(a || "").replace(/ (?:i|oraz) /g, " & ");
 }
 
 function sanitizeArtist(a) {
@@ -1077,7 +1082,8 @@ function startExpandQueue(expKey) {
     let lastReason = "";
     try {
       logLine(`queue expand start (${expKey}, initial ${qLastItems.length})`);
-      for (let step = 0; step < 60 && state.pearAlive; step++) {
+      // A failed request for missing songs is retried by the page after a pause, one step each: leave room for that
+      for (let step = 0; step < 150 && state.pearAlive; step++) {
         const res = await pearFetch("/api/v1/expand-queue", "POST", { maxPages: 4, maxTotal: MAX_QUEUE_ITEMS }, 25000);
         if (!res.ok || !res.data) {
           lastReason = `http-${res.status}${res.error ? ` (${res.error})` : ""}`;
@@ -1146,7 +1152,7 @@ async function syncQueue(forceSend = false) {
         sel: Boolean(it.s),
         dur: String(it.d || ""),
         title: String(it.t || ""),
-        artist: String(it.a || ""),
+        artist: ampArtists(it.a),
         cover: toJpegUrl(it.c || "", 120),
       });
     }
@@ -1176,7 +1182,7 @@ async function syncQueue(forceSend = false) {
       if (!r) continue;
       const title = qText(r.title).trim();
       if (!title) continue;
-      const artist = (qText(r.shortBylineText) || qText(r.longBylineText)).split("•")[0].trim();
+      const artist = ampArtists((qText(r.shortBylineText) || qText(r.longBylineText)).split("•")[0].trim());
       const dur = qText(r.lengthText).trim();
       const cover = qThumb(r);
       items.push({ idx: i, vid: String(r.videoId || ""), sel: Boolean(r.selected), dur, title, artist, cover });
@@ -1199,7 +1205,9 @@ async function syncQueue(forceSend = false) {
     enqueueCovers(items, true);
   }
 
-  if (canExpand && expKey && expKey !== qExpDoneKey && !qExpRunning && !startupPrep.active) {
+  // Not while the startup random Liked song is still being decided: it replaces the queue and the two would mix
+  const startupPending = startupPrep.pending && Date.now() - state.pearUpMs < 60000;
+  if (canExpand && expKey && expKey !== qExpDoneKey && !qExpRunning && !startupPrep.active && !startupPending) {
     if (shuffleState.busy && Date.now() < shuffleState.newPlaylistUntil) {
       if (!qExpDelayTimer) {
         qExpDelayTimer = setTimeout(() => {
@@ -1298,7 +1306,7 @@ async function syncLikedSongs(force = false) {
         vid: String(it.v),
         dur: String(it.d || ""),
         title: String(it.t || ""),
-        artist: String(it.a || ""),
+        artist: ampArtists(it.a),
         cover: toJpegUrl(it.c || "", 120),
       });
     }
@@ -1344,7 +1352,7 @@ function applySongObj(song, explicitPos = null) {
   const trackChanged = song.title !== state.title || (song.videoId && song.videoId !== state.videoId);
   const plChanged = song.playlistId && song.playlistId !== state.playlistId;
   state.title = String(song.title || "").trim();
-  state.artist = String(song.artist || "").trim();
+  state.artist = ampArtists(String(song.artist || "").trim());
   state.album = String(song.album || "").trim();
   state.videoId = String(song.videoId || "");
   if (song.playlistId) state.playlistId = String(song.playlistId);
@@ -1438,6 +1446,7 @@ const STARTUP_STATE_FILE = process.env.STARTUP_STATE_FILE || path.join(path.dirn
 const startupPrep = {
   active: false,
   running: false,
+  pending: false,
   userInteracted: false,
   userChangedVol: false,
   savedVol: 100,
@@ -1970,9 +1979,16 @@ function onPearUp() {
   setTimeout(() => { if (state.pearAlive && likedLastItems.length === 0) syncLikedSongs(false); }, 4500);
   if (startupPrep.timer) clearTimeout(startupPrep.timer);
   startupPrep.userInteracted = false;
+  startupPrep.pending = true;
   startupPrep.timer = setTimeout(() => {
     startupPrep.timer = null;
-    maybeStartupRandomLiked().catch((err) => logLine(`startup-random error: ${err?.message || err}`));
+    maybeStartupRandomLiked()
+      .catch((err) => logLine(`startup-random error: ${err?.message || err}`))
+      .finally(() => {
+        if (!startupPrep.pending) return;
+        startupPrep.pending = false;
+        if (state.pearAlive) syncQueue();
+      });
   }, 1500);
   getNativeShuffle().then((on) => {
     if (on === true) {
@@ -2031,6 +2047,7 @@ function onPearDown() {
   if (startupPrep.timer) { clearTimeout(startupPrep.timer); startupPrep.timer = null; }
   startupPrep.active = false;
   startupPrep.running = false;
+  startupPrep.pending = false;
   state.title = "";
   state.videoId = "";
   state.playState = 2;

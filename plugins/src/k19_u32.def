@@ -26,3 +26,8 @@ GetClipboardData
 GetWindowThreadProcessId
 MonitorFromWindow
 GetMonitorInfoW
+SetCapture
+ReleaseCapture
+GetCapture
+LoadCursorW
+SetCursor

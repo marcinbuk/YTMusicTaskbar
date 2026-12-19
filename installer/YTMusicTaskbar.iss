@@ -117,6 +117,7 @@ Type: files; Name: "{userprograms}\{#MyAppName}\Odinstaluj {#MyAppName}.lnk"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMWall7.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\TaskbarTop6.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMKeySkip.dll"
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue22.dll"
 
 [Files]
 ; Rainmeter skin (preserve the user's Settings.inc and Local.inc on upgrades!)

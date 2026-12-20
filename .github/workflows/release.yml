@@ -66,10 +66,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # Named parameters need a hashtable: an array passes "-Version" as a value, not as a name
           $storeUrl = "${{ github.event.inputs.ext_store_url }}"
-          $args = @("-Version", "${{ steps.ver.outputs.version }}")
-          if ($storeUrl) { $args += @("-ExtStoreUrl", $storeUrl) }
-          & .\installer\build_installer.ps1 @args
+          $buildParams = @{ Version = "${{ steps.ver.outputs.version }}" }
+          if ($storeUrl) { $buildParams.ExtStoreUrl = $storeUrl }
+          & .\installer\build_installer.ps1 @buildParams
+          $exe = "dist\YTMusicTaskbar-Setup-v${{ steps.ver.outputs.version }}.exe"
+          if (-not (Test-Path $exe)) { throw "Expected installer $exe was not built" }
 
       - name: Generate SHA-256 checksums
         shell: pwsh

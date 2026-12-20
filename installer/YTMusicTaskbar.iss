@@ -11,7 +11,7 @@
 ; =============================================================================
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4.0"
+  #define MyAppVersion "2.4.1"
 #endif
 
 ; The installer opens the published Chrome Web Store listing after setup.

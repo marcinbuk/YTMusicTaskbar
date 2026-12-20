@@ -7,7 +7,7 @@ Copy these texts into the [Chrome Web Store Developer Dashboard](https://chrome.
 - **Screenshots (1280×800):** `store-1` to `store-4` in this order: taskbar, lyrics, download, versions. Use the `-en` files for English and the Polish ones (`pasek`, `tekst`, `pobierz`, `wersje`) for the Polish listing. They are built around real screenshots; the lyrics in them are blurred for copyright.
 - **Small promo tile (440×280)** and **marquee (1400×560):** `promo-tile-440x280.png` and `promo-marquee-1400x560.png`
 - **Promo video:** a YouTube link (Public or Unlisted) to the demo recording
-- **Homepage:** `https://github.com/marcinbuk/YTMusicTaskbar`
+- **Homepage:** `https://marcinbuk.github.io/YTMusicTaskbar/`
 - **Support:** `https://github.com/marcinbuk/YTMusicTaskbar/issues/new/choose`
 
 ## Detailed description (English)

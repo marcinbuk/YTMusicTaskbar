@@ -10,7 +10,7 @@
     "topPlugin": "TaskbarTop7.dll",
     "seekPlugin": "YTMSeek.dll",
     "keySkipPlugin": "YTMKeySkip2.dll",
-    "extension": "1.1.1",
+    "extension": "1.1.2",
     "kodiPip": "4.0.5"
   }
 }

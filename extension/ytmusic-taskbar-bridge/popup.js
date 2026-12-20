@@ -341,6 +341,7 @@
     appInfo = await loadAppInfo();
     appChecked = true;
     renderVersions();
+    if (lastStatus) renderStatus(lastStatus);
   }
 
   // One click: the newest installer goes to the browser's downloads

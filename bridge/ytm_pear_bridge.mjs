@@ -276,7 +276,7 @@ function readAppVersion() {
   ]) {
     try {
       if (cand && fs.existsSync(cand)) {
-        const j = JSON.parse(fs.readFileSync(cand, "utf8"));
+        const j = JSON.parse(fs.readFileSync(cand, "utf8").replace(/^\uFEFF/, ""));
         if (j?.version) return String(j.version);
       }
     } catch {}
@@ -2182,7 +2182,7 @@ lockSrv.on("upgrade", (req, socket) => {
       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
       `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
     );
-    const body = Buffer.from(JSON.stringify({ app: "YTMusicTaskbar", version: APP_VERSION, youtubeMusic: Boolean(state.pearAlive) }), "utf8");
+    const body = Buffer.from(JSON.stringify({ app: "YTMusicTaskbar", version: readAppVersion(), youtubeMusic: Boolean(state.pearAlive) }), "utf8");
     const head = body.length < 126
       ? Buffer.from([0x81, body.length])
       : Buffer.from([0x81, 126, (body.length >> 8) & 0xff, body.length & 0xff]);
@@ -2396,7 +2396,7 @@ async function handleCtlRequest(req, res) {
 function bridgeStatus() {
   return {
     pid: process.pid,
-    version: APP_VERSION,
+    version: readAppVersion(),
     pear: { alive: state.pearAlive, title: state.title, artist: state.artist, state: state.playState, inWidget: state.addedToWnp, activeAt: state.activeAt },
     pearHealth: {
       stale: anyPearStale(),

@@ -13,14 +13,14 @@ powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1
 The package is written to:
 
 ```text
-dist\YTMusicTaskbar-Bridge-v1.1.1.zip
+dist\YTMusicTaskbar-Bridge-v1.1.2.zip
 ```
 
 The version in the filename comes from `manifest.json`. GitHub Actions also builds the extension ZIP when a `v*` release tag is pushed.
 
 ### What's new in 1.1
 
-1.1.1 is the first 1.1 version in the Chrome Web Store. Compared with 1.0:
+1.1.2 is the latest 1.1 Chrome Web Store release package (includes all 1.0.1 search fixes and all 1.1 features). Compared with 1.0.0:
 
 - The popup shows **Download** when the taskbar widget is not found, so new users get the installer in one click.
 - The popup shows whether the extension and the widget are up to date, with buttons to update either one.

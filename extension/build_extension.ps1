@@ -17,8 +17,20 @@ if (-not (Test-Path $manifestPath)) { throw "manifest.json not found at $manifes
 
 $manifest = Get-Content -Path $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($manifest.manifest_version -ne 3) { throw "Expected manifest_version 3" }
-if ($manifest.description.Length -gt 132) {
-    throw "Chrome Web Store description limit exceeded ($($manifest.description.Length) > 132 chars)"
+# The description may come from _locales (__MSG_key__): every language must fit the store's limit
+$descriptions = @($manifest.description)
+if ($manifest.description -match '^__MSG_(\w+)__$') {
+    $key = $Matches[1]
+    $descriptions = Get-ChildItem -Path (Join-Path $extDir "_locales") -Directory | ForEach-Object {
+        $messages = Get-Content -Path (Join-Path $_.FullName "messages.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not $messages.$key.message) { throw "_locales/$($_.Name)/messages.json has no '$key' message" }
+        $messages.$key.message
+    }
+}
+foreach ($description in $descriptions) {
+    if ($description.Length -gt 132) {
+        throw "Chrome Web Store description limit exceeded ($($description.Length) > 132 chars): $description"
+    }
 }
 
 # Verify no overly broad host permissions exist

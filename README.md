@@ -3,6 +3,11 @@
 [![Latest release](https://img.shields.io/github/v/release/marcinbuk/YTMusicTaskbar?label=latest%20release)](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f.svg)](LICENSE)
 [![Windows 10 and 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows)](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest)
+[![Chrome Web Store](https://img.shields.io/chrome-web-store/v/pahklfafaclenfchmekchpddimkffmak?label=Chrome%20extension&logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak)
+
+![The YTMusicTaskbar widget on the Windows 11 taskbar, with the song card above it showing the line being sung (lyrics blurred for copyright)](docs/images/hero.png)
+
+<p align="center"><a href="https://github.com/marcinbuk/YTMusicTaskbar/releases/latest"><b>⬇ Download for Windows</b></a> · <a href="https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak"><b>➕ Add the browser extension</b></a></p>
 
 **Your music, one click away.** YTMusicTaskbar brings playback controls, queues, and playlists to your Windows taskbar, so you can stay in the moment instead of switching windows. It works with YouTube Music and, with the optional browser extension, supported media players in your browser.
 
@@ -12,7 +17,7 @@ No YTMusicTaskbar account, cloud sync, or telemetry. Playback and preferences st
 
 - **Control playback from your taskbar.** Play, pause, skip, seek, adjust volume, and check what’s playing without leaving your current app.
 - **Get to the music you want.** Browse queues, playlists, liked tracks, and recently played items, or search from the widget.
-- **Sing along.** Hover over the song title to see the line being sung right now and the next one, in time with the music.
+- **Sing along.** Hover over the song title to see the line being sung right now and the next one, in time with the music, for songs playing in the YouTube Music app.
 - **Make playback part of your desktop.** Show album art or a supported video thumbnail as your Windows wallpaper while media is playing. Your usual wallpaper returns when playback stops or pauses.
 - **Bring browser players into the widget.** The optional YTMusicTaskbar Bridge connects supported sites such as YouTube, Spotify, SoundCloud, Twitch, Kick, Netflix, Apple Music, and more.
 - **Keep a video in view.** Use Picture-in-Picture in supported browser players or install the optional Kodi PiP add-on.
@@ -58,4 +63,4 @@ YTMusicTaskbar is open source under the [MIT License](LICENSE). See [third-party
 
 Contributions are welcome. Start with the [contribution guide](CONTRIBUTING.md).
 
-If YTMusicTaskbar makes your day a little easier, a ⭐ helps more people find it.
+If YTMusicTaskbar makes your day a little easier, ⭐ star this repository and [rate the extension](https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak/reviews). It helps more people find it.

@@ -1,4 +1,6 @@
 {
+  "extDescription": { "message": "Control YouTube, Spotify, Twitch, Kick & more from the Windows taskbar: see what's playing, play/pause, skip, seek and open PiP." },
+  "rate": { "message": "Rate ★" },
   "reconnect": { "message": "Reconnect" },
   "reconnectTitle": { "message": "Reconnect to the taskbar widget on this PC" },
   "connecting": { "message": "Connecting…" },

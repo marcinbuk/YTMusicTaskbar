@@ -3,7 +3,7 @@
   "name": "YTMusicTaskbar Bridge",
   "short_name": "YTMTaskbar",
   "version": "1.1.0",
-  "description": "Connects browser media players to the YTMusicTaskbar Windows desktop widget with live queues, playlists, search & PiP.",
+  "description": "__MSG_extDescription__",
   "default_locale": "en",
   "minimum_chrome_version": "109",
   "icons": {

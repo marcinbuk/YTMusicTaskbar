@@ -1,4 +1,6 @@
 {
+  "extDescription": { "message": "Steruj YouTube, Spotify, Twitchem, Kickiem i innymi z paska zadań Windows: co gra, pauza, następny, przewijanie i PiP." },
+  "rate": { "message": "Oceń ★" },
   "reconnect": { "message": "Połącz ponownie" },
   "reconnectTitle": { "message": "Połącz ponownie z widżetem na tym komputerze" },
   "connecting": { "message": "Łączenie…" },

@@ -3,12 +3,13 @@
 Copy these texts into the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) → **Store listing**. The short summary comes from `manifest.json` (`extDescription` in `_locales`), so it changes when a new package is uploaded.
 
 - **Category:** Productivity → Tools
-- **Language:** English, with a Polish listing added under **Add localized listing → Polish**
-- **Screenshots (1280×800):** `store-1` to `store-4` in this order: taskbar, lyrics, download, versions. Use the `-en` files for English and the Polish ones (`pasek`, `tekst`, `pobierz`, `wersje`) for the Polish listing. They are built around real screenshots; the lyrics in them are blurred for copyright.
+- **Language:** English only for now. The Polish name and summary come from the package. To add the Polish description and screenshots later, switch **Current editing language** to Polish.
+- **Screenshots (1280×800):** `store-1` to `store-4` in this order: taskbar, lyrics, download, versions. Use the `-en` files for English and for **Screenshots for all languages**, and the Polish ones (`pasek`, `tekst`, `pobierz`, `wersje`) for the Polish listing. They are built around real screenshots; the lyrics in them are blurred for copyright.
 - **Small promo tile (440×280)** and **marquee (1400×560):** `promo-tile-440x280.png` and `promo-marquee-1400x560.png`
 - **Promo video:** a YouTube link (Public or Unlisted) to the demo recording
 - **Homepage:** `https://marcinbuk.github.io/YTMusicTaskbar/`
-- **Support:** `https://github.com/marcinbuk/YTMusicTaskbar/issues/new/choose`
+- **Support:** `https://github.com/marcinbuk/YTMusicTaskbar/issues` (the store checks that this address opens without signing in, and the new-issue form asks for a GitHub sign-in)
+- **Few brand names:** name at most a few services, inside a sentence. The store rejected 1.1.1 as keyword spam ("Yellow Argon") for a list of 11 supported sites in the description.
 
 ## Detailed description (English)
 
@@ -18,7 +19,7 @@ Your music and videos, one click away, right on the Windows taskbar.
 YTMusicTaskbar Bridge connects the media playing in your browser to the free YTMusicTaskbar widget for Windows 10 and 11. See what's playing and control it from the taskbar, without hunting for the right tab.
 
 ★ WHAT YOU GET
-• Now playing on your taskbar: title, artist and progress from YouTube, YouTube Music, Spotify, SoundCloud, Twitch, Kick, Netflix, Apple Music, Deezer, Tidal, Bandcamp and more.
+• Now playing on your taskbar: title, artist and progress from YouTube Music, YouTube, Spotify and other music and video sites.
 • Play, pause, skip, seek and change the volume without leaving your game, document or call.
 • Picture-in-Picture from the taskbar: keep a video or stream in a small window while you work.
 • Smart pausing: the YouTube Music app pauses when a video or stream starts and comes back when it ends.
@@ -56,7 +57,7 @@ Twoja muzyka i filmy na wyciągnięcie ręki, prosto na pasku zadań Windows.
 YTMusicTaskbar Bridge łączy to, co gra w przeglądarce, z darmowym widżetem YTMusicTaskbar dla Windows 10 i 11. Widzisz, co leci, i sterujesz tym z paska zadań, bez szukania właściwej karty.
 
 ★ CO DOSTAJESZ
-• Co gra, prosto na pasku zadań: tytuł, wykonawca i postęp z YouTube, YouTube Music, Spotify, SoundCloud, Twitcha, Kicka, Netflixa, Apple Music, Deezera, Tidala, Bandcampa i innych.
+• Co gra, prosto na pasku zadań: tytuł, wykonawca i postęp z YouTube Music, YouTube, Spotify i innych serwisów z muzyką i filmami.
 • Pauza, następny, przewijanie i głośność bez wychodzenia z gry, dokumentu czy rozmowy.
 • Obraz w obrazie (PiP) z paska zadań: film albo stream w małym okienku, gdy pracujesz.
 • Sprytna pauza: aplikacja YouTube Music pauzuje, gdy startuje film lub stream, i wraca, gdy się skończy.

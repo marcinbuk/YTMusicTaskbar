@@ -12,7 +12,7 @@
   "unavailable": { "message": "Not available" },
   "setupTitle": { "message": "Taskbar widget not found" },
   "setupText": { "message": "This extension works with the free YTMusicTaskbar app for Windows. Download the installer, run it, then come back here." },
-  "download": { "message": "Download" },
+  "download": { "message": "Download installer" },
   "downloading": { "message": "Starting download…" },
   "downloadStarted": {
     "message": "Download started: $FILE$. Open it from your downloads to install.",

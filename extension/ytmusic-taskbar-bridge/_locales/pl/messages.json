@@ -12,7 +12,7 @@
   "unavailable": { "message": "Niedostępny" },
   "setupTitle": { "message": "Nie znaleziono widżetu" },
   "setupText": { "message": "To rozszerzenie działa z darmową aplikacją YTMusicTaskbar dla Windows. Pobierz instalator, uruchom go i wróć tutaj." },
-  "download": { "message": "Pobierz" },
+  "download": { "message": "Pobierz instalator" },
   "downloading": { "message": "Pobieranie…" },
   "downloadStarted": {
     "message": "Pobieranie rozpoczęte: $FILE$. Otwórz plik z pobranych, żeby zainstalować.",
@@ -59,7 +59,7 @@
   "updateStore": { "message": "Otworzyła się strona sklepu: zaktualizuj tam rozszerzenie." },
   "feedback": { "message": "Opinie i pomoc" },
   "fbBug": { "message": "Zgłoś błąd" },
-  "fbIdea": { "message": "Zaproponuj" },
+  "fbIdea": { "message": "Zgłoś pomysł" },
   "fbHelp": { "message": "Poproś o pomoc" },
   "fbNote": { "message": "Otwiera krótki formularz na GitHubie (potrzebne darmowe konto). Wersje i stan połączenia wpiszą się same, bez danych osobowych." },
   "privacy": { "message": "Prywatność" }

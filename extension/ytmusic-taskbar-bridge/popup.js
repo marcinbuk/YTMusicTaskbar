@@ -94,8 +94,10 @@
   try {
     extVersion = chrome.runtime.getManifest()?.version || "";
   } catch {}
-  versionLabel.textContent = extVersion ? `v${extVersion}` : "";
-  verExt.textContent = extVersion ? `v${extVersion}` : "–";
+  if (extVersion) {
+    versionLabel.textContent = `v${extVersion}`;
+    verExt.textContent = `v${extVersion}`;
+  }
 
   const openedAt = Date.now();
   let currentSettings = null;

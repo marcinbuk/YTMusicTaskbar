@@ -45,12 +45,11 @@ English (Polish localization also bundled via `_locales/pl`)
 
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
-| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `extension/ytmusic-taskbar-bridge/icons/icon-128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 or 640×400 | 🟡 Resize needed (`docs/images/hero.png` is 1182×357; `docs/images/social.png` is 1280×640) | `docs/images/hero.png` |
-| Screenshot 2 [RECOMMENDED] | 1280×800 or 640×400 | 🟡 Resize needed (`docs/images/popup.png` is 688×1436) | `docs/images/popup.png` |
-| Screenshot 3 [RECOMMENDED] | 1280×800 or 640×400 | 🟡 Resize needed (`docs/images/taskbar.png` is 620×200) | `docs/images/taskbar.png` |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | |
-| Marquee Promo Tile | 1400×560 | ⬜ Not created | |
+| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `dist/store-assets/store_icon_128x128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 | ✅ Ready | `dist/store-assets/screenshot_1_overview_1280x800.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 | ✅ Ready | `dist/store-assets/screenshot_2_popup_1280x800.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 | ✅ Ready | `dist/store-assets/promo_small_440x280.png` |
+| Marquee Promo Tile | 1400×560 | ✅ Ready | `dist/store-assets/promo_marquee_1400x560.png` |
 
 ### Screenshot Notes
 - Screenshot 1: Windows 11 taskbar showing the YTMusicTaskbar widget playing a track alongside a supported browser media tab.
@@ -129,7 +128,8 @@ https://github.com/marcinbuk/YTMusicTaskbar
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.1.3 | 2026-12-21 | Added service worker lifecycle handlers (`onInstalled`, `onStartup`), session state preservation across worker restarts, `async/await` storage and messaging cleanup, `window` origin verification on page bridge messages, fixed repeat capability check, updated popup layout & accessibility, and synced latest version detection. | Draft |
+| 1.1.4 | 2026-12-21 | Added service worker lifecycle handlers (`onInstalled`, `onStartup`), session state preservation across worker restarts, `async/await` storage and messaging cleanup, `window` source verification on page bridge messages, and fixed repeat capability check. | Draft |
+| 1.1.3 | 2026-12-21 | Published Chrome Web Store update with refreshed popup layout, accessibility, motion polish, and synced version detection. | Published |
 | 1.1.2 | 2026-12-20 | Published Chrome Web Store update with improved popup layout, localized UI, and connection status checks. | Published |
 | 1.1.0 | 2026-12-19 | Added popup status card, update checker, direct installer download, and feedback shortcuts. | Published |
 | 1.0.0 | 2026-12-18 | Initial public Chrome Web Store release of YTMusicTaskbar Bridge. | Published |

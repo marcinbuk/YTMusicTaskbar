@@ -10,6 +10,8 @@ param(
     [string]$Repo = "marcinbuk/YTMusicTaskbar",
     [string]$SettingsPath = "",
     [string]$RainmeterAppData = "$env:APPDATA\Rainmeter",
+    [string]$KodiLogPath = "$env:APPDATA\Kodi\kodi.log",
+    [string]$BridgeStatusUrl = "http://127.0.0.1:26539/status",
     [string]$OutDir = "",
     [switch]$DryRun
 )
@@ -21,18 +23,26 @@ function Sanitize-DiagText {
     param([string]$Text)
     if (-not $Text) { return "" }
     $s = $Text
-    # Mask Windows user profile paths (both current user and any C:\Users\<name>)
-    if ($env:USERNAME) {
-        $uEsc = [regex]::Escape($env:USERNAME)
-        $s = [regex]::Replace($s, "(?i)([A-Z]:\\Users\\)$uEsc\b", '${1}<USER>')
-        $s = [regex]::Replace($s, "(?i)(/Users/)$uEsc\b", '${1}<USER>')
+    $secretKey = '(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|cookie|sapisid|session[_-]?id)'
+    # Whole header values: "Authorization: Basic xyz", "Cookie: a=1; b=2"
+    $s = [regex]::Replace($s, '(?i)\b((?:proxy-)?authorization\s*[:=]\s*)[^\r\n"'']+', '${1}<REDACTED>')
+    $s = [regex]::Replace($s, '(?i)\b((?:set-)?cookie\s*:\s*)[^\r\n"'']+', '${1}<REDACTED>')
+    # JSON string values whose key names a secret: "apiKey": "...", "cookie": "a=1; b=2"
+    $s = [regex]::Replace($s, '(?i)("[A-Za-z0-9_-]*(?:' + $secretKey + '|authorization)[A-Za-z0-9_-]*"\s*:\s*")(?:[^"\\]|\\.)*(")', '${1}<REDACTED>${2}')
+    # key=value and key: value (URLs, INI lines, log lines)
+    $s = [regex]::Replace($s, '(?i)(' + $secretKey + '["'']?\s*[:=]\s*["'']?)[^\s&;"'',}<>]+', '${1}<REDACTED>')
+    $s = [regex]::Replace($s, '(?i)\b(Bearer\s+)[A-Za-z0-9._\-~+/=]{8,}', '${1}<REDACTED>')
+    # Personal settings
+    $s = [regex]::Replace($s, '(?im)^(\s*TmdbApiKey\s*=).*$', '${1}<REDACTED>')
+    $s = [regex]::Replace($s, '(?im)^(\s*MovieWallFolder\s*=\s*)\S.*$', '${1}<CUSTOM_FOLDER_SET>')
+    # Windows profile paths: C:\Users\<name>, C:/Users/<name> and JSON's C:\\Users\\<name>
+    $s = [regex]::Replace($s, '(?i)\b([A-Z]:(?:\\\\|\\|/)Users(?:\\\\|\\|/))[^\\/\r\n"'']+', '${1}<USER>')
+    # The Windows account name anywhere else (custom folders, messages)
+    if ($env:USERNAME -and $env:USERNAME.Length -ge 4) {
+        $s = [regex]::Replace($s, '(?i)(?<![A-Za-z0-9])' + [regex]::Escape($env:USERNAME) + '(?![A-Za-z0-9])', '<USER>')
     }
-    $s = [regex]::Replace($s, "(?i)([A-Z]:\\Users\\)[^\\/\r\n\""']+", '${1}<USER>')
-    # Mask personal keys / paths / tokens / auth headers
-    $s = [regex]::Replace($s, "(?im)^(\s*TmdbApiKey\s*=).*$", '${1}<REDACTED>')
-    $s = [regex]::Replace($s, "(?im)^(\s*MovieWallFolder\s*=\s*)\S.*$", '${1}<CUSTOM_FOLDER_SET>')
-    $s = [regex]::Replace($s, "(?i)(Bearer\s+)[A-Za-z0-9._\-~+/=]+", '${1}<REDACTED>')
-    $s = [regex]::Replace($s, "(?i)((?:api_?key|token|password|cookie|authorization)\s*[:=]\s*)[^\s&;""',}]+", '${1}<REDACTED>')
+    # E-mail addresses
+    $s = [regex]::Replace($s, '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}', '<EMAIL>')
     return $s
 }
 
@@ -40,9 +50,11 @@ function Read-TailSanitized {
     param([string]$Path, [int]$Lines = 80, [string]$FilterRegex = "")
     if (-not $Path -or -not (Test-Path $Path)) { return "(file not found)" }
     try {
-        $raw = Get-Content -Path $Path -Tail $Lines -ErrorAction Stop
+        # With a filter, keep the last matching lines of a longer stretch: Kodi writes a lot between them
+        $tail = if ($FilterRegex) { $Lines * 10 } else { $Lines }
+        $raw = Get-Content -Path $Path -Tail $tail -ErrorAction Stop
         if ($FilterRegex) {
-            $raw = $raw | Where-Object { $_ -match $FilterRegex }
+            $raw = @($raw | Where-Object { $_ -match $FilterRegex } | Select-Object -Last $Lines)
         }
         return Sanitize-DiagText (($raw -join "`n").Trim())
     } catch {
@@ -98,7 +110,7 @@ $kodiInstalled = Test-Path "$env:APPDATA\Kodi"
 
 $bridgeStatus = "(bridge is not responding at 127.0.0.1:26539)"
 try {
-    $st = Invoke-RestMethod -Uri "http://127.0.0.1:26539/status" -TimeoutSec 2 -ErrorAction Stop
+    $st = Invoke-RestMethod -Uri $BridgeStatusUrl -TimeoutSec 2 -ErrorAction Stop
     $bridgeStatus = Sanitize-DiagText ($st | ConvertTo-Json -Depth 6)
 } catch {}
 
@@ -106,7 +118,8 @@ $bridgeLog = Read-TailSanitized -Path (Join-Path $RainmeterAppData "ytm_pear_bri
 $installLog = Read-TailSanitized -Path "$env:LOCALAPPDATA\YTMusicTaskbar\logs\install.log" -Lines 60
 $updaterLog = Read-TailSanitized -Path "$env:LOCALAPPDATA\YTMusicTaskbar\logs\updater.log" -Lines 40
 $rmLog = Read-TailSanitized -Path (Join-Path $RainmeterAppData "Rainmeter.log") -Lines 120 -FilterRegex "ERRO|WARN|YTM|WebNowPlaying"
-$kodiLog = Read-TailSanitized -Path "$env:APPDATA\Kodi\kodi.log" -Lines 200 -FilterRegex "obrazwobrazie|elementum|ERROR|WARNING"
+# The PiP add-on logs as [script.ytmusictaskbar.pip]; [script.obrazwobrazie] is its old name
+$kodiLog = Read-TailSanitized -Path $KodiLogPath -Lines 200 -FilterRegex "ytmusictaskbar\.pip|obrazwobrazie|elementum|ERROR|WARNING"
 $settingsText = Read-SettingsSanitized -Hint $SettingsPath
 
 $stamp = Get-Date -Format "yyyyMMdd-HHmm"

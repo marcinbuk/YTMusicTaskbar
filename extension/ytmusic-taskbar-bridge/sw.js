@@ -83,26 +83,50 @@
     return m < 60 ? `${m}:${pad2(s)}` : `${Math.floor(m / 60)}:${pad2(m % 60)}:${pad2(s)}`;
   }
 
-  function loadSettings() {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.get({ ...DEFAULT_SETTINGS }, (res) => {
-          resolve({ ...DEFAULT_SETTINGS, ...(res || {}) });
-        });
-      } catch {
-        resolve({ ...DEFAULT_SETTINGS });
-      }
-    });
+  async function loadSettings() {
+    try {
+      const res = await chrome.storage.local.get({ ...DEFAULT_SETTINGS });
+      return { ...DEFAULT_SETTINGS, ...(res || {}) };
+    } catch {
+      return { ...DEFAULT_SETTINGS };
+    }
   }
 
-  function saveSettingsToStorage(next) {
-    return new Promise((resolve) => {
-      try {
-        chrome.storage.local.set({ ...DEFAULT_SETTINGS, ...next }, () => resolve());
-      } catch {
-        resolve();
+  async function saveSettingsToStorage(next) {
+    try {
+      await chrome.storage.local.set({ ...DEFAULT_SETTINGS, ...next });
+    } catch {}
+  }
+
+  const SESSION_STATE_KEY = "ytmBridgeSession";
+  let sessionPipResolved = false;
+
+  function persistSessionState() {
+    try {
+      chrome.storage.session
+        ?.set({ [SESSION_STATE_KEY]: { qCurSite, qPipActive } })
+        ?.catch?.(() => {});
+    } catch {}
+  }
+
+  async function restoreSessionState() {
+    try {
+      const res = await chrome.storage.session?.get(SESSION_STATE_KEY);
+      const saved = res?.[SESSION_STATE_KEY];
+      if (!saved || typeof saved !== "object") return;
+      if (!qCurSite && typeof saved.qCurSite === "string" && saved.qCurSite) {
+        qCurSite = saved.qCurSite;
+        if (qw && qw.readyState === WebSocket.OPEN) {
+          try { qw.send("SITE " + qCurSite); } catch {}
+        }
       }
-    });
+      if (!sessionPipResolved && typeof saved.qPipActive === "boolean" && saved.qPipActive) {
+        qPipActive = true;
+        if (qw && qw.readyState === WebSocket.OPEN) {
+          try { qw.send("PIPSTATE 1"); } catch {}
+        }
+      }
+    } catch {}
   }
 
   function serializeRev3Player(p) {
@@ -677,82 +701,106 @@
     });
   });
 
+  chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+    try {
+      if (reason === "install") {
+        const existing = await chrome.storage.local.get(null);
+        await chrome.storage.local.set({ ...DEFAULT_SETTINGS, ...(existing || {}) });
+      } else if (reason === "update") {
+        await chrome.storage.local.remove("ytmLatestRelease");
+      }
+    } catch {}
+  });
+
+  chrome.runtime.onStartup.addListener(() => {
+    sockets.forEach((conn) => conn.reconnectNow());
+    qReconnectNow();
+  });
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg || typeof msg !== "object") {
+      sendResponse(null);
+      return false;
+    }
     (async () => {
-      switch (msg.event) {
-        case "getSettings":
-          sendResponse(await loadSettings());
-          break;
-        case "saveSettings":
-          if (!msg.settings) return sendResponse({ ok: false });
-          await saveSettingsToStorage(msg.settings);
-          currentSettings = await loadSettings();
-          sockets.forEach((conn) => conn.sendSettings(currentSettings));
-          for (const p of ports.values()) {
-            try { p.postMessage({ event: "settingsUpdated", settings: currentSettings }); } catch {}
-          }
-          sendResponse({ ok: true });
-          break;
-        case "setColorScheme":
-          sendResponse({ ok: true });
-          break;
-        case "reconnectAll":
-          sockets.forEach((conn) => conn.reconnectNow());
-          qReconnectNow();
-          sendResponse({ ok: true });
-          break;
-        case "getBridgeStatus": {
-          const wnpConn = sockets.get(8974);
-          const active = players.get(activePortId ?? "") ?? null;
-          const tabs = [];
-          for (const [id, pl] of players.entries()) {
-            if (!pl.name) continue;
-            tabs.push({
-              id,
-              name: pl.name,
-              title: pl.title || "",
-              artist: pl.artist || "",
-              state: pl.state,
-              active: id === activePortId,
+      try {
+        switch (msg.event) {
+          case "getSettings":
+            sendResponse(await loadSettings());
+            break;
+          case "saveSettings":
+            if (!msg.settings) return sendResponse({ ok: false });
+            await saveSettingsToStorage(msg.settings);
+            currentSettings = await loadSettings();
+            sockets.forEach((conn) => conn.sendSettings(currentSettings));
+            for (const p of ports.values()) {
+              try { p.postMessage({ event: "settingsUpdated", settings: currentSettings }); } catch {}
+            }
+            sendResponse({ ok: true });
+            break;
+          case "setColorScheme":
+            sendResponse({ ok: true });
+            break;
+          case "reconnectAll":
+            sockets.forEach((conn) => conn.reconnectNow());
+            qReconnectNow();
+            sendResponse({ ok: true });
+            break;
+          case "getBridgeStatus": {
+            const wnpConn = sockets.get(8974);
+            const active = players.get(activePortId ?? "") ?? null;
+            const tabs = [];
+            for (const [id, pl] of players.entries()) {
+              if (!pl.name) continue;
+              tabs.push({
+                id,
+                name: pl.name,
+                title: pl.title || "",
+                artist: pl.artist || "",
+                state: pl.state,
+                active: id === activePortId,
+              });
+            }
+            sendResponse({
+              wnpConnected: Boolean(wnpConn?.isConnected),
+              wnpVersion: wnpConn?.version || "",
+              queueConnected: Boolean(qw && qw.readyState === WebSocket.OPEN),
+              pipActive: qPipActive,
+              activeSite: qCurSite || active?.name || "",
+              activePlayer: active
+                ? {
+                    name: active.name,
+                    title: active.title,
+                    artist: active.artist,
+                    state: active.state,
+                  }
+                : null,
+              tabs,
+              settings: await loadSettings(),
             });
-          }
-          sendResponse({
-            wnpConnected: Boolean(wnpConn?.isConnected),
-            wnpVersion: wnpConn?.version || "",
-            queueConnected: Boolean(qw && qw.readyState === WebSocket.OPEN),
-            pipActive: qPipActive,
-            activeSite: qCurSite || active?.name || "",
-            activePlayer: active
-              ? {
-                  name: active.name,
-                  title: active.title,
-                  artist: active.artist,
-                  state: active.state,
-                }
-              : null,
-            tabs,
-            settings: await loadSettings(),
-          });
-          break;
-        }
-        case "sendEventResult":
-          sendEventResult(msg.eventSocketPort, msg.eventId, msg.eventResult);
-          sendResponse({ ok: true });
-          break;
-        case "getPortId": {
-          if (!sender.tab?.id) {
-            sendResponse(null);
             break;
           }
-          let id;
-          do {
-            id = Math.floor(Math.random() * 1e9) + 1;
-          } while (ports.has(String(id)) || players.has(String(id)));
-          sendResponse(id);
-          break;
+          case "sendEventResult":
+            sendEventResult(msg.eventSocketPort, msg.eventId, msg.eventResult);
+            sendResponse({ ok: true });
+            break;
+          case "getPortId": {
+            if (!sender.tab?.id) {
+              sendResponse(null);
+              break;
+            }
+            let id;
+            do {
+              id = Math.floor(Math.random() * 1e9) + 1;
+            } while (ports.has(String(id)) || players.has(String(id)));
+            sendResponse(id);
+            break;
+          }
+          default:
+            sendResponse(null);
         }
-        default:
-          sendResponse(null);
+      } catch {
+        try { sendResponse(null); } catch {}
       }
     })();
     return true;
@@ -760,7 +808,7 @@
 
   // =========================================================================
   // YTMusicTaskbar Queue, Playlists, Liked Tracks & Picture-in-Picture Bridge
-  // Local WebSocket server on ws://127.0.0.1:8975 (hosted by YTMQueue21.dll)
+  // Local WebSocket server on ws://127.0.0.1:8975 (hosted by YTMQueue23.dll)
   // =========================================================================
   let qw = null;
   let qTimer = null;
@@ -794,7 +842,14 @@
   let qPipReqSeq = 0;
 
   function qSendPipState(active) {
-    qPipActive = !!active;
+    sessionPipResolved = true;
+    const next = !!active;
+    if (next !== qPipActive) {
+      qPipActive = next;
+      persistSessionState();
+    } else {
+      qPipActive = next;
+    }
     if (qw && qw.readyState === WebSocket.OPEN) {
       try { qw.send("PIPSTATE " + (qPipActive ? "1" : "0")); } catch {}
     }
@@ -1065,7 +1120,10 @@
 
   function qSendSite(site) {
     const s = String(site || "");
-    if (s !== qCurSite) qCurSite = s;
+    if (s !== qCurSite) {
+      qCurSite = s;
+      persistSessionState();
+    }
     if (qw && qw.readyState === WebSocket.OPEN) {
       try { qw.send("SITE " + qCurSite); } catch {}
     }
@@ -1402,6 +1460,7 @@
     }
   }
 
+  restoreSessionState();
   initSockets();
   qInit();
 })();

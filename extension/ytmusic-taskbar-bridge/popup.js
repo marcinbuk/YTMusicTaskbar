@@ -107,17 +107,12 @@
   let latest = null; // newest GitHub release: { app, ext, setupUrl, setupName }
   let latestChecked = false;
 
-  function sendMsg(payload) {
-    return new Promise((resolve) => {
-      try {
-        chrome.runtime.sendMessage(payload, (res) => {
-          void chrome.runtime.lastError;
-          resolve(res || null);
-        });
-      } catch {
-        resolve(null);
-      }
-    });
+  async function sendMsg(payload) {
+    try {
+      return (await chrome.runtime.sendMessage(payload)) || null;
+    } catch {
+      return null;
+    }
   }
 
   function showMsg(el, text) {
@@ -482,7 +477,9 @@
       add("version", versionsLine());
       add("env", diagText());
     }
-    chrome.tabs.create({ url: `${ISSUE_URL}?${q.join("&")}` });
+    try {
+      chrome.tabs.create({ url: `${ISSUE_URL}?${q.join("&")}` });
+    } catch {}
   }
 
   $("fbBug").addEventListener("click", () => openIssue("bug"));
@@ -496,7 +493,10 @@
   }
 
   // Ask for fresh connections first, so the status is current and not a waiting retry
-  sendMsg({ event: "reconnectAll" }).then(refresh);
+  (async () => {
+    await sendMsg({ event: "reconnectAll" });
+    await refresh();
+  })();
   setInterval(refresh, 1000);
   setTimeout(refresh, GRACE_MS + 50);
 
@@ -505,9 +505,9 @@
     if (!appInfo) refreshAppInfo();
   }, 4000);
 
-  loadLatest(false).then((rel) => {
-    latest = rel;
+  (async () => {
+    latest = await loadLatest(false);
     latestChecked = true;
     renderVersions();
-  });
+  })();
 })();

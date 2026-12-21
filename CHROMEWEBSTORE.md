@@ -28,6 +28,7 @@ New in 1.2
 • The popup has the same look as the widget, in dark and light mode.
 • It shows how far the current song or video has played.
 • All supported sites are in one list, each with its own switch.
+• Search from the widget works again on Twitch, and in tabs that are open but not playing.
 
 Get started
 1. Add this extension.

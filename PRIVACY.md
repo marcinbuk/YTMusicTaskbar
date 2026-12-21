@@ -1,7 +1,7 @@
 # Privacy Policy
 
 **YTMusicTaskbar and YTMusicTaskbar Bridge**
-Last updated: 2026-12-19
+Last updated: 2026-12-21
 
 ## 1. No telemetry
 
@@ -13,7 +13,7 @@ The YTMusicTaskbar Bridge extension runs only on the media sites listed in its m
 
 The extension reads playback information on those sites so the widget can show the current track or video and control playback, queues, and playlists. It uses `chrome.storage.local` for preferences. Its background service worker can fetch artwork thumbnails from the media platforms’ image CDNs; it resizes those images locally and passes them to the widget over localhost. It communicates with the desktop app on `127.0.0.1:8974` and `127.0.0.1:8975`. It does not send data to a YTMusicTaskbar analytics or backend service.
 
-When you open the extension’s popup, it reads the installed widget version from the desktop app on `127.0.0.1:26539` and asks the public GitHub API for the newest release version. That request contains no playback data. **Download** opens the installer file from GitHub Releases. **Report a bug**, **Suggest an idea**, and **Get help** open a GitHub issue form filled in with the extension and widget versions, browser and Windows versions, whether the widget is connected, the name of the active media site, and the interface language. Nothing is sent until you review the form and submit it yourself.
+When you open the extension’s popup, it reads the installed widget version from the desktop app on `127.0.0.1:26539` and asks the public GitHub API for the newest release version. That request contains no playback data. **Download installer** opens the installer file from GitHub Releases. **Report a bug**, **Suggest an idea**, and **Get help** open a GitHub issue form filled in with the extension and widget versions, browser and Windows versions, whether the widget is connected, the name of the active media site, and the interface language. Nothing is sent until you review the form and submit it yourself.
 
 ## 3. Optional network connections
 
@@ -21,7 +21,7 @@ When you open the extension’s popup, it reads the installed widget version fro
 - **Song lyrics:** While YouTube Music plays, the widget asks YouTube Music for the lyrics of the current song by its video ID. If YouTube Music has no timed lyrics for it, the widget sends the song title, artist, album, and length to [LRCLIB](https://lrclib.net). Lyrics are saved on your PC in `%APPDATA%\Rainmeter\ytm_lyrics`. Set `LyricsLrclib=0` in `Settings.inc` to skip LRCLIB, or `Lyrics=0` to turn lyrics off.
 - **Playback artwork:** When enabled, the widget uses album art or a supported video thumbnail from the active media source as your Windows wallpaper. Image data is handled locally by the widget and browser extension.
 - **Kodi add-ons:** If you choose the Kodi options in the installer, required packages are downloaded from their project or official Kodi repositories.
-- **Diagnostic reports:** Report Bug / Send Logs is optional and runs only when you start it. The tool removes the Windows user name, the `TmdbApiKey` value, the wallpaper folder path, and detected tokens or passwords from its diagnostic output. It saves a ZIP on your Desktop and opens a GitHub issue form. Nothing is submitted until you review the form and click **Create** or **Submit**.
+- **Diagnostic reports:** **Report a bug or send logs** is optional and runs only when you start it. The tool removes the Windows user name, the `TmdbApiKey` value, the wallpaper folder path, and detected tokens or passwords from its diagnostic output. It saves a ZIP on your Desktop and opens a GitHub issue form. Nothing is submitted until you review the form and click **Create** or **Submit**.
 
 ## 4. Questions
 

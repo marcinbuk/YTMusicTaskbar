@@ -23,16 +23,16 @@ Thanks for your interest in improving YTMusicTaskbar. Bug reports, thoughtful fe
 - `plugins/src/` — native Rainmeter plugin sources and build notes
 - `kodi/` — optional Kodi PiP integration
 - `installer/` — Windows installer and setup flow
-- `tests/` — automated tests for the wallpaper plugin and the YouTube Music app patcher
+- `tests/` — automated tests for the bridge, the plugins, the extension, the updater and the YouTube Music app patcher
 - `tools/` — repository maintenance scripts
 
 ## Tests
 
-Run these after changing `plugins/src/YTMWall.c`, `bridge/patch_pear_asar.mjs`, or `installer/post_install.ps1`. They need Windows and Node.js, and work only on temporary files, so your wallpaper and installed apps stay as they are.
+Run them before you send a change. They need Windows and Node.js (the queue plugin test also needs LLVM), and work only on temporary files and their own ports, so your wallpaper and installed apps stay as they are.
 
 ```powershell
-node --test tests/patch_pear_asar.test.mjs
-powershell -ExecutionPolicy Bypass -File .\tests\wallpaper_plugin.tests.ps1
+node --test "tests/*.test.mjs"
+Get-ChildItem .\tests\*.tests.ps1 | ForEach-Object { powershell -ExecutionPolicy Bypass -File $_.FullName }
 ```
 
 YTMusicTaskbar is distributed under the [MIT License](LICENSE). By contributing, you agree that your contribution can be released under the same license.

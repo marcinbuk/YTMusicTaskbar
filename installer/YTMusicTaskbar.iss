@@ -11,7 +11,7 @@
 ; =============================================================================
 
 #ifndef MyAppVersion
-  #define MyAppVersion "2.4.2"
+  #define MyAppVersion "2.5.0"
 #endif
 
 ; The installer opens the published Chrome Web Store listing after setup.
@@ -119,6 +119,8 @@ Type: files; Name: "{userappdata}\Rainmeter\Plugins\TaskbarTop6.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMKeySkip.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue22.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue23.dll"
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue24.dll"
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue25.dll"
 
 [UninstallDelete]
 ; Song lyrics the bridge saved while you listened

@@ -11,24 +11,38 @@ YTMusicTaskbar Bridge
 Control YouTube, Spotify, Twitch, Kick & more from the Windows taskbar: see what's playing, play/pause, skip, seek and open PiP.
 
 **Detailed Description**
-Control music and videos playing in your browser directly from your Windows taskbar with the YTMusicTaskbar desktop widget.
+See what's playing in your browser on the Windows taskbar, and control it from there.
 
-See the current track or video title, artist, album artwork, and progress bar right on your taskbar without switching browser tabs.
-Play, pause, skip tracks, seek, adjust volume, shuffle, repeat, and like songs from one compact taskbar control.
-Browse and pick tracks from your YouTube, YouTube Music, Spotify, and SoundCloud queues, playlists, and liked songs, or switch live streams on Twitch and Kick.
-Open and close Picture-in-Picture on supported video sites with a single click from your taskbar.
-Choose which supported media sites stay active from the extension popup, and clean up extra labels like "- Topic" or "VEVO" in artist names.
+YTMusicTaskbar Bridge connects the media playing in your browser to the free YTMusicTaskbar widget for Windows 10 and 11, so you don't have to look for the right tab.
 
-How to use it:
-1. Install the YTMusicTaskbar desktop app for Windows (available free from GitHub Releases, or click Download inside the extension popup).
-2. Add YTMusicTaskbar Bridge to Chrome or Edge.
-3. Open any supported media site such as YouTube, YouTube Music, Spotify, SoundCloud, Twitch, Kick, Netflix, Apple Music, Deezer, Tidal, Bandcamp, Pandora, Radio Addict, VK, or Yandex Music.
-4. Your currently playing media appears automatically on your Windows taskbar.
+What you get
+• Title, artist and progress on your taskbar, from YouTube Music, YouTube, Spotify and other music and video sites.
+• Play, pause, skip, seek and volume without leaving your game, document or call.
+• Picture-in-Picture from the taskbar: keep a video or stream in a small window while you work.
+• Music that waits: the YouTube Music app pauses when a video or stream starts and comes back when it ends.
+• Queues and playlists in a popup above the taskbar, with search.
+• Live lyrics for YouTube Music songs: hover over the title to see the line being sung.
+• Album art as your wallpaper while music plays. You can turn it off.
 
-Privacy first:
-All playback information stays on your own computer and is exchanged only with your local YTMusicTaskbar desktop widget. The extension runs strictly on the supported media sites listed in its manifest — it does not request access to all websites, and it collects no personal data, browsing history, or analytics.
+New in 1.2
+• The popup has the same look as the widget, in dark and light mode.
+• It shows how far the current song or video has played.
+• All supported sites are in one list, each with its own switch.
 
-Need help or want to suggest an improvement? Open an issue anytime at https://github.com/marcinbuk/YTMusicTaskbar/issues or use the feedback links in the extension popup.
+Get started
+1. Add this extension.
+2. Click its icon and press Download installer.
+3. Run the installer. The widget appears on your taskbar and the extension connects by itself.
+
+Privacy
+• What you play stays on your PC. The extension passes it only to the widget, on 127.0.0.1.
+• No account, no ads, no tracking, no analytics.
+• It runs only on the media sites it supports and can't read other pages.
+• Free and open source under the MIT license: github.com/marcinbuk/YTMusicTaskbar
+
+Requires Windows 10 or 11 (64-bit) and the free YTMusicTaskbar app. Works in Google Chrome and Microsoft Edge.
+
+Found a problem? Use "Report a bug" in the extension's popup. If you like it, a rating here helps other people find it.
 
 **Category**
 Productivity
@@ -45,16 +59,22 @@ English (Polish localization also bundled via `_locales/pl`)
 
 | Asset | Dimensions | Status | Filename |
 |-------|-----------|--------|----------|
-| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `dist/store-assets/store_icon_128x128.png` |
-| Screenshot 1 [REQUIRED] | 1280×800 | ✅ Ready | `dist/store-assets/screenshot_1_overview_1280x800.png` |
-| Screenshot 2 [RECOMMENDED] | 1280×800 | ✅ Ready | `dist/store-assets/screenshot_2_popup_1280x800.png` |
-| Small Promo Tile [RECOMMENDED] | 440×280 | ✅ Ready | `dist/store-assets/promo_small_440x280.png` |
-| Marquee Promo Tile | 1400×560 | ✅ Ready | `dist/store-assets/promo_marquee_1400x560.png` |
+| Store Icon [REQUIRED] | 128×128 PNG | Ready | `extension/ytmusic-taskbar-bridge/icons/icon-128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 | Ready | `store-1-taskbar-en.png` |
+| Screenshot 2 | 1280×800 | Ready | `store-2-lyrics-en.png` |
+| Screenshot 3 | 1280×800 | Ready | `store-3-download-en.png` |
+| Screenshot 4 | 1280×800 | Ready | `store-4-versions-en.png` |
+| Small Promo Tile | 440×280 | Ready | `promo-tile-440x280.png` |
+| Marquee Promo Tile | 1400×560 | Ready | `promo-marquee-1400x560.png` |
 
 ### Screenshot Notes
-- Screenshot 1: Windows 11 taskbar showing the YTMusicTaskbar widget playing a track alongside a supported browser media tab.
-- Screenshot 2: Extension popup showing connected status, active media tab, site toggles, and version status.
-- Screenshot 3: Taskbar widget queue and playlist flyout panel in action.
+- Screenshot 1: the Windows 11 taskbar with the widget and the song card above it.
+- Screenshot 2: the song card up close. The lyrics are blurred for copyright.
+- Screenshot 3: the popup when the taskbar widget is not installed yet, with **Download installer**.
+- Screenshot 4: the popup's site switches, versions and help buttons.
+
+### Listing Rules
+- Name at most a few services in the description, inside a sentence. The store rejected 1.1.1 as keyword spam ("Yellow Argon") for a list of 11 supported sites.
 
 ---
 
@@ -128,7 +148,8 @@ https://github.com/marcinbuk/YTMusicTaskbar
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.1.5 | 2026-12-21 | Popup on/off switches for Pandora, Radio Addict, VK and Yandex Music, which the extension already supported. Includes the unpublished 1.1.4. | Draft |
+| 1.2.0 | 2026-12-22 | Popup redrawn in the widget's look for dark and light mode: progress of the current song or video, supported sites as one list of checkboxes, shorter texts. Search from the widget fixed for tabs that are not playing, Twitch, and SoundCloud when signed out. No new permissions. Includes 1.1.5 and 1.1.4. | Draft |
+| 1.1.5 | 2026-12-21 | Popup on/off switches for Pandora, Radio Addict, VK and Yandex Music, which the extension already supported. Includes the unpublished 1.1.4. | Not published (in 1.2.0) |
 | 1.1.4 | 2026-12-21 | Added service worker lifecycle handlers (`onInstalled`, `onStartup`), session state preservation across worker restarts, `async/await` storage and messaging cleanup, `window` source verification on page bridge messages, and fixed repeat capability check. | Not published (in 1.1.5) |
 | 1.1.3 | 2026-12-21 | Published Chrome Web Store update with refreshed popup layout, accessibility, motion polish, and synced version detection. | Published |
 | 1.1.2 | 2026-12-20 | Published Chrome Web Store update with improved popup layout, localized UI, and connection status checks. | Published |

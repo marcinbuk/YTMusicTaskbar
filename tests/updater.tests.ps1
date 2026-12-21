@@ -146,7 +146,20 @@ try {
   Assert-Eq $mock.downloads.Count 0 "waits while music plays: nothing downloaded"
   Assert-True ((Get-Content $logFile -Raw) -match "deferring silent install") "waits while music plays: logged"
 
+  # Music paused, a game in full screen: neither the update nor the question may take the player out of it
+  function New-GameStatus([string]$FullScreen) {
+    [PSCustomObject]@{ pear = [PSCustomObject]@{ alive = $true; state = 1 }; kodi = [PSCustomObject]@{ alive = $false; state = 2 }; extras = [PSCustomObject]@{ fullScreen = $FullScreen } }
+  }
+  foreach ($mode in "Auto", "Prompt") {
+    New-Release "v2.4.2"
+    $mock.status = New-GameStatus "game.exe"
+    & $updater -Mode $mode -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+    Assert-Eq $mock.downloads.Count 0 "waits while a game is in full screen ($mode)"
+  }
+  Assert-Eq ([regex]::Matches((Get-Content $logFile -Raw), "waiting while game\.exe is in full screen").Count) 2 "waits while a game is in full screen: logged"
+
   New-Release "v2.4.2"
+  $mock.status = New-GameStatus ""
   & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
   Assert-Eq $LASTEXITCODE 0 "update: exit code 0"
   Assert-Eq $mock.downloads.Count 2 "update: downloads SHA256SUMS.txt and the installer"

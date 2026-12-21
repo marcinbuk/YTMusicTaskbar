@@ -773,6 +773,8 @@
                     title: active.title,
                     artist: active.artist,
                     state: active.state,
+                    position: active.position,
+                    duration: active.duration,
                   }
                 : null,
               tabs,
@@ -1118,6 +1120,35 @@
     return qPickEntry()?.port || null;
   }
 
+  // A tab that plays nothing has no player name, but its address still says which site it is.
+  const Q_HOSTS = {
+    "www.youtube.com": "YouTube",
+    "music.youtube.com": "YouTube Music",
+    "open.spotify.com": "Spotify",
+    "soundcloud.com": "SoundCloud",
+    "www.twitch.tv": "Twitch",
+    "kick.com": "Kick",
+  };
+  let qSearchFrom = { seq: 0, port: null };
+
+  function qPortSite(port) {
+    if (port.sender?.frameId) return "";
+    try { return Q_HOSTS[new URL(port.sender?.url || "").hostname] || ""; } catch { return ""; }
+  }
+
+  // Search needs no playback, so an open tab of a searchable site will do: first the site the widget shows, then any other.
+  function qPickSearchPort() {
+    const e = qPickEntry();
+    if (e?.site) return e.port;
+    let other = null;
+    for (const port of ports.values()) {
+      const site = qPortSite(port);
+      if (site && site === qCurSite) return port;
+      if (site && !other) other = port;
+    }
+    return other || e?.port || null;
+  }
+
   function qSendSite(site) {
     const s = String(site || "");
     if (s !== qCurSite) {
@@ -1415,7 +1446,8 @@
           if (m) {
             const seq = parseInt(m[1], 10);
             const query = m[2].trim();
-            const p = qPickPort();
+            const p = qPickSearchPort();
+            qSearchFrom = { seq, port: p };
             if (p && query) {
               try { p.postMessage({ event: "search", seq, query }); } catch {
                 try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
@@ -1427,9 +1459,12 @@
         } else if (cmd.startsWith("SEARCHPLAY ")) {
           const m = cmd.match(/^SEARCHPLAY\s+(\d+)\s+(\d+)$/);
           if (m) {
-            const p = qPickPort();
+            const seq = parseInt(m[1], 10);
+            // only the tab that ran this search knows its results
+            const same = qSearchFrom.seq === seq && [...ports.values()].includes(qSearchFrom.port);
+            const p = same ? qSearchFrom.port : qPickSearchPort();
             if (p) {
-              try { p.postMessage({ event: "searchPlay", seq: parseInt(m[1], 10), idx: parseInt(m[2], 10) }); } catch {}
+              try { p.postMessage({ event: "searchPlay", seq, idx: parseInt(m[2], 10) }); } catch {}
             }
           }
         } else if (cmd.startsWith("VIEWX ")) {

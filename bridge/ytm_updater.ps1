@@ -53,12 +53,14 @@ function Parse-SemVer {
     try { return [version]$clean } catch { return [version]"0.0.0" }
 }
 
+function Get-BridgeStatus {
+    try { return Invoke-RestMethod -Uri "http://127.0.0.1:26539/status" -TimeoutSec 2 -ErrorAction Stop } catch { return $null }
+}
+
 function Test-PlaybackActive {
-    try {
-        $st = Invoke-RestMethod -Uri "http://127.0.0.1:26539/status" -TimeoutSec 2 -ErrorAction Stop
-        if ($st.pear -and $st.pear.alive -and $st.pear.state -eq 0) { return $true }
-        if ($st.kodi -and $st.kodi.alive -and $st.kodi.state -eq 0) { return $true }
-    } catch {}
+    param($Status)
+    if ($Status.pear -and $Status.pear.alive -and $Status.pear.state -eq 0) { return $true }
+    if ($Status.kodi -and $Status.kodi.alive -and $Status.kodi.state -eq 0) { return $true }
     return $false
 }
 
@@ -152,10 +154,17 @@ if (-not $exeAsset -or -not $sumAsset) {
     exit 0
 }
 
-# In background Auto mode, never interrupt active music or Kodi playback
-if ($Mode -eq "Auto" -and $SilentCheck -and (Test-PlaybackActive)) {
-    Write-UpdLog "Update v$remoteVerStr available, deferring silent install while media is actively playing."
-    exit 0
+# The background check never takes anyone out of a full-screen game or film, and Auto never interrupts music or Kodi
+if ($SilentCheck -and $Mode -ne "Manual") {
+    $status = Get-BridgeStatus
+    if ($status.extras.fullScreen) {
+        Write-UpdLog "Update v$remoteVerStr available, waiting while $($status.extras.fullScreen) is in full screen."
+        exit 0
+    }
+    if ($Mode -eq "Auto" -and (Test-PlaybackActive $status)) {
+        Write-UpdLog "Update v$remoteVerStr available, deferring silent install while media is actively playing."
+        exit 0
+    }
 }
 
 # Prompt user in Prompt / Manual modes

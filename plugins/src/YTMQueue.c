@@ -1094,8 +1094,7 @@ static int search_pending(void) {
   return (g_sLen > 0 && g_sDoneSeq != g_sSeq) ? 1 : 0;
 }
 
-static void send_search_locked(void) {
-  QueueChannel* ch = active_search_channel_locked();
+static void send_search_to_locked(QueueChannel* ch) {
   g_sChan = ch;
   if (!ch || ch->clientSock == INVALID_SOCKET || g_sLen <= 0) return;
   char cmd[SEARCH_CAP * 3 + 40];
@@ -1107,6 +1106,10 @@ static void send_search_locked(void) {
   append_w8(cmd, k, (int)sizeof(cmd), g_sText);
   ws_send_text(ch->clientSock, cmd);
   g_sSentSeq = g_sSeq;
+}
+
+static void send_search_locked(void) {
+  send_search_to_locked(active_search_channel_locked());
 }
 
 static void request_xview_locked(void) {
@@ -1160,8 +1163,11 @@ static void parse_search_frame(QueueChannel* ch, const char* data, int len) {
   ExtraView* x = &g_xv[XV_SEARCH - XV_HISTORY];
   EnterCriticalSection(&g_cs);
   int stale = (seq != g_sSeq || (g_sChan && ch != g_sChan));
+  /* The browser could not search (no such tab, a site without search): ask YouTube Music instead of showing an error */
+  int moved = (!stale && isErr && ch == &g_brCh && g_pearCh.clientSock != INVALID_SOCKET) ? 1 : 0;
+  if (moved) send_search_to_locked(&g_pearCh);
   LeaveCriticalSection(&g_cs);
-  if (stale) return; /* the user has already entered something else */
+  if (stale || moved) return; /* the user has already entered something else, or the bridge will answer */
   parse_items_payload(x->items, XV_CAP, &x->count, &x->offset, &x->selectedPos, data, len, 0);
   EnterCriticalSection(&g_cs);
   if (isNew) {
@@ -1169,6 +1175,7 @@ static void parse_search_frame(QueueChannel* ch, const char* data, int len) {
     g_hiRow = -1;
   }
   utf8_to_wide(data + ls, le - ls, x->sub, STR_CAP);
+  if (!x->sub[0] && ch == &g_pearCh && !g_isPearActive) wcs_copy(x->sub, STR_CAP, L"YouTube Music"); /* the results are not from the player shown in the widget */
   x->loaded = 1;
   g_sDoneSeq = seq;
   g_sErr = isErr;
@@ -2108,7 +2115,7 @@ static void drag_end(int drop) {
   double yy = 0.0;
   if (drop && moved && blocked) {
     EnterCriticalSection(&g_cs);
-    wcs_copy(g_note, STR_CAP, blocked == 1 ? L"Open Up Next to reorder" : L"Playing track cannot be moved");
+    wcs_copy(g_note, STR_CAP, blocked == 1 ? L"Reorder songs in Up next" : L"Can't move the playing song");
     g_noteUntilMs = GetTickCount64() + 2200ULL;
     LeaveCriticalSection(&g_cs);
     sent = 1;
@@ -2570,22 +2577,21 @@ static int note_active(void) {
 static const WCHAR* search_placeholder_locked(void) {
   if (!g_isPearActive && !is_kodi_name(g_srcCurName) && g_brCh.connected && g_brCh.siteName[0]) {
     const WCHAR* s = g_brCh.siteName;
-    if (wcs_ieq(s, L"YouTube") || wcs_ieq(s, L"YouTube Embeds")) return L"|Search YouTube videos\u2026";
-    if (wcs_ieq(s, L"Spotify")) return L"|Search Spotify\u2026";
-    if (wcs_ieq(s, L"SoundCloud")) return L"|Search SoundCloud\u2026";
-    if (wcs_ieq(s, L"Twitch")) return L"|Search Twitch channels\u2026";
-    if (wcs_ieq(s, L"Kick")) return L"|Search Kick channels\u2026";
-    if (wcs_ieq(s, L"YouTube Music")) return L"|Search YouTube Music\u2026";
+    if (wcs_ieq(s, L"YouTube") || wcs_ieq(s, L"YouTube Embeds")) return L"|Search YouTube";
+    if (wcs_ieq(s, L"Spotify")) return L"|Search Spotify";
+    if (wcs_ieq(s, L"SoundCloud")) return L"|Search SoundCloud";
+    if (wcs_ieq(s, L"Twitch")) return L"|Search Twitch channels";
+    if (wcs_ieq(s, L"Kick")) return L"|Search Kick channels";
+    if (wcs_ieq(s, L"YouTube Music")) return L"|Search YouTube Music";
   }
   if (!g_isPearActive && g_srcCurName[0]) {
-    if (wcs_ieq(g_srcCurName, L"YouTube") || wcs_ieq(g_srcCurName, L"YouTube Embeds")) return L"|Search YouTube videos\u2026";
-    if (wcs_ieq(g_srcCurName, L"Spotify")) return L"|Search Spotify\u2026";
-    if (wcs_ieq(g_srcCurName, L"SoundCloud")) return L"|Search SoundCloud\u2026";
-    if (wcs_ieq(g_srcCurName, L"Twitch")) return L"|Search Twitch channels\u2026";
-    if (wcs_ieq(g_srcCurName, L"Kick")) return L"|Search Kick channels\u2026";
-    if (is_kodi_name(g_srcCurName)) return L"|Search Kodi\u2026";
+    if (wcs_ieq(g_srcCurName, L"YouTube") || wcs_ieq(g_srcCurName, L"YouTube Embeds")) return L"|Search YouTube";
+    if (wcs_ieq(g_srcCurName, L"Spotify")) return L"|Search Spotify";
+    if (wcs_ieq(g_srcCurName, L"SoundCloud")) return L"|Search SoundCloud";
+    if (wcs_ieq(g_srcCurName, L"Twitch")) return L"|Search Twitch channels";
+    if (wcs_ieq(g_srcCurName, L"Kick")) return L"|Search Kick channels";
   }
-  return L"|Search songs or artists\u2026";
+  return L"|Search songs";
 }
 
 static void fill_search_text(MeasureData* m) {
@@ -2610,6 +2616,16 @@ static void append_plural(WCHAR* s, int cap, int n, const WCHAR* one, const WCHA
   else wcs_append(s, cap, many);
 }
 
+/* What the queue on this site is made of, for the count in the header */
+static const WCHAR* queue_noun_locked(QueueChannel* q, int n) {
+  if (q == &g_brCh) {
+    const WCHAR* s = q->siteName;
+    if (wcs_ieq(s, L"YouTube") || wcs_ieq(s, L"YouTube Embeds")) return n == 1 ? L" video" : L" videos";
+    if (wcs_ieq(s, L"Twitch") || wcs_ieq(s, L"Kick")) return n == 1 ? L" channel" : L" channels";
+  }
+  return n == 1 ? L" song" : L" songs";
+}
+
 static void fill_xview_header(MeasureData* m, ViewRef* v) {
   WCHAR* s = m->strBuf;
   s[0] = 0;
@@ -2621,7 +2637,7 @@ static void fill_xview_header(MeasureData* m, ViewRef* v) {
     else if (g_sErr) wcs_copy(s, STR_CAP, L"Search failed");
     else if (v->cnt == 0) wcs_copy(s, STR_CAP, L"No results");
     else if (v->xv->sub[0]) wcs_copy(s, STR_CAP, v->xv->sub);
-    else wcs_copy(s, STR_CAP, L"Enter = play first");
+    else wcs_copy(s, STR_CAP, L"Enter plays the first");
   } else if (!v->xv->loaded) {
     wcs_copy(s, STR_CAP, L"Loading\u2026");
   } else if (v->mode == XV_HISTORY) {
@@ -3134,9 +3150,9 @@ __declspec(dllexport) double Update(void* data) {
       }
       wcs_copy(m->strBuf, STR_CAP,
                v.mode == 1 ? L"Liked" :
-               v.mode == XV_HISTORY ? L"Recently Played" :
+               v.mode == XV_HISTORY ? L"Recently played" :
                v.mode == XV_SEARCH ? L"Results" :
-               v.mode == XV_PICKER ? L"Add to Playlist" : L"Up Next");
+               v.mode == XV_PICKER ? L"Add to playlist" : L"Up next");
       val = (double)v.mode;
       break;
     case MK_HDRICON:
@@ -3189,20 +3205,20 @@ __declspec(dllexport) double Update(void* data) {
       if (!q->connected) {
         wcs_copy(m->strBuf, STR_CAP, L"Disconnected");
       } else if (!liked && q->loadingUntilMs && GetTickCount64() < q->loadingUntilMs) {
-        wcs_copy(m->strBuf, STR_CAP, L"Loading...");
+        wcs_copy(m->strBuf, STR_CAP, L"Loading\u2026");
       } else if (cnt == 0) {
-        if (liked) wcs_copy(m->strBuf, STR_CAP, q->likedLoaded ? L"No liked songs" : L"Loading liked songs...");
+        if (liked) wcs_copy(m->strBuf, STR_CAP, q->likedLoaded ? L"No liked songs" : L"Loading liked songs\u2026");
         else wcs_copy(m->strBuf, STR_CAP, L"Queue is empty");
       } else {
         m->strBuf[0] = 0;
         wcs_append_int(m->strBuf, STR_CAP, cnt);
-        wcs_append(m->strBuf, STR_CAP, cnt == 1 ? L" item" : L" items");
+        wcs_append(m->strBuf, STR_CAP, queue_noun_locked(q, cnt));
       }
       val = (double)cnt;
       break;
     case MK_SCROLLINFO:
       if (cnt == 0) {
-        wcs_copy(m->strBuf, STR_CAP, liked ? L"Loading liked songs..." : L"Play a video or song");
+        wcs_copy(m->strBuf, STR_CAP, liked ? L"Loading liked songs\u2026" : L"Play a video or song");
       } else if (cnt <= VISIBLE_ROWS) {
         wcs_copy(m->strBuf, STR_CAP, L"Click to play");
       } else {
@@ -3304,9 +3320,9 @@ __declspec(dllexport) double Update(void* data) {
       if (!q->connected) {
         wcs_copy(m->strBuf, STR_CAP, L"Disconnected");
       } else if (q->plCount == 0) {
-        wcs_copy(m->strBuf, STR_CAP, L"Loading playlists...");
+        wcs_copy(m->strBuf, STR_CAP, L"Loading playlists\u2026");
       } else if (fc == 0) {
-        wcs_copy(m->strBuf, STR_CAP, L"None in this category");
+        wcs_copy(m->strBuf, STR_CAP, L"No playlists here");
       } else {
         int a = q->plOffset + 1;
         int b = q->plOffset + VISIBLE_PL;

@@ -6,7 +6,6 @@
 // The bridge loads this file at start and restarts itself when the file changes. Without it the bridge works as before.
 import fs from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
 
 const SONGS_FILTER = "EgWKAQIIAWoMEA4QChADEAQQCRAF"; // YouTube Music search filter: songs only
 const ROW_OPENS_LIST = "›"; // the plugin does not mark rows with this sign as playing (they open another list)
@@ -1251,7 +1250,7 @@ export function createExtras(ctx) {
       return;
     }
     const args = [
-      "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass",
+      "-STA",
       "-File", ps1,
       "-Port", String(ctx.lockPort || 26539),
       "-OffsetX", String(typeof ctx.offsetX === "function" ? ctx.offsetX() : 12),
@@ -1259,13 +1258,7 @@ export function createExtras(ctx) {
       "-Total", String(items.length),
       "-FromCurCount", String(fromCurCount),
     ];
-    try {
-      const child = spawn("powershell.exe", args, { detached: true, stdio: "ignore", windowsHide: true });
-      child.on("error", () => {});
-      child.unref();
-    } catch (err) {
-      logLine(`queue save prompt error: ${err?.message || err}`);
-    }
+    ctx.startPowerShell("Save queue box", args);
   }
 
   async function saveQueuePlaylist(title, fromCur = false) {

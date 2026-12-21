@@ -5,7 +5,7 @@
     Inno Setup Windows installer (YTMusicTaskbar-Setup.exe).
 #>
 param(
-    [string]$Version = "2.4.2",
+    [string]$Version = "2.5.0",
     [string]$ExtStoreUrl = "",
     [switch]$SkipWebNowPlayingDownload
 )

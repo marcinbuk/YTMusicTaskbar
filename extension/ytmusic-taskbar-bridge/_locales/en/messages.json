@@ -1,6 +1,6 @@
 {
   "extDescription": { "message": "Control YouTube, Spotify, Twitch, Kick & more from the Windows taskbar: see what's playing, play/pause, skip, seek and open PiP." },
-  "rate": { "message": "Rate ★" },
+  "rate": { "message": "Rate this extension" },
   "reconnect": { "message": "Reconnect" },
   "reconnectTitle": { "message": "Reconnect to the taskbar widget on this PC" },
   "connecting": { "message": "Connecting…" },
@@ -24,23 +24,14 @@
   "setupOffTitle": { "message": "Taskbar widget is not running" },
   "setupOffText": { "message": "YTMusicTaskbar is installed on this PC, but the widget is off. Start Rainmeter, then press Reconnect." },
   "activeTab": { "message": "Active browser tab" },
-  "idle": { "message": "Idle" },
-  "noMediaTitle": { "message": "No active media tab" },
+  "noMediaTitle": { "message": "Nothing is playing" },
   "noMediaHint": { "message": "Open YouTube, Spotify, Twitch, Kick or SoundCloud" },
   "statePlaying": { "message": "Playing" },
   "statePaused": { "message": "Paused" },
   "stateStopped": { "message": "Stopped" },
-  "enabledSites": { "message": "Enabled media sites" },
-  "disableSite": {
-    "message": "Disable $SITE$",
-    "placeholders": { "site": { "content": "$1" } }
-  },
-  "enableSite": {
-    "message": "Enable $SITE$",
-    "placeholders": { "site": { "content": "$1" } }
-  },
+  "enabledSites": { "message": "Enabled sites" },
   "options": { "message": "Options" },
-  "optSanitize": { "message": "Clean artist names (remove “- Topic”, “VEVO”)" },
+  "optSanitize": { "message": "Remove “- Topic” and “VEVO” from artist names" },
   "optDesktop": { "message": "Prefer desktop players when active" },
   "versions": { "message": "Versions" },
   "verExtension": { "message": "Extension" },

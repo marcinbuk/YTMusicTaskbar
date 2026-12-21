@@ -13,20 +13,22 @@ powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1
 The package is written to:
 
 ```text
-dist\YTMusicTaskbar-Bridge-v1.1.5.zip
+dist\YTMusicTaskbar-Bridge-v1.2.0.zip
 ```
 
 The version in the filename comes from `manifest.json`. The release workflow in GitHub Actions builds it too when it is started by hand (Actions -> Build & Release Installer -> Run workflow).
 
-### What's new in 1.1
+### What's new in 1.2
 
-1.1.5 is the latest 1.1 Chrome Web Store release package (adds on/off switches in the popup for Pandora, Radio Addict, VK and Yandex Music, and includes 1.1.4, which adds MV3 service worker lifecycle handlers, session-state preservation across worker restarts, `window` message-source validation, a fix for repeat capability checks, and `async/await` cleanup on top of 1.1.3). Compared with 1.0.0:
+1.2.0 redraws the popup in the widget's own look, in dark and light mode. It shows how far the current song or video has played, and the supported sites are one list of checkboxes. Search from the widget now works on a tab that is open but not playing, on Twitch after a change on its side, and on SoundCloud when signed out. No new permissions, sites, or network requests. It also includes everything from 1.1.4 and 1.1.5 (switches for Pandora, Radio Addict, VK and Yandex Music, and state kept when the browser restarts the service worker).
 
-- The popup shows **Download** when the taskbar widget is not found, so new users get the installer in one click.
+Compared with 1.0.0:
+
+- The popup shows **Download installer** when the taskbar widget is not found, so new users get the installer in one click.
 - The popup shows whether the extension and the widget are up to date, with buttons to update either one.
 - **Report a bug**, **Suggest an idea**, and **Get help** open a GitHub form with the version details filled in.
 - The popup and the store summary are available in English and Polish.
-- A **Rate ★** link in the popup opens the store's reviews.
+- A **Rate this extension** link in the popup opens the store's reviews.
 - Picture-in-Picture from the widget picks only a tab that is playing, or one paused in the last 5 minutes, so an idle tab no longer opens a random video.
 
 ## 2. Submit or update in a browser store
@@ -61,5 +63,5 @@ Use the following copy as a starting point. Review it against the current extens
 ### Store assets
 
 - **Icon:** `extension/ytmusic-taskbar-bridge/icons/icon-128.png`
-- **Screenshots:** Capture the real widget, its queue, and the extension popup. Use the dimensions and formats requested by the store at submission time (Chrome Web Store: 1280×800 or 640×400, up to 5).
+- **Screenshots:** Use real pictures of the widget and the popup, with lyrics blurred, and replace them when the popup changes. Use the dimensions and formats requested by the store at submission time (Chrome Web Store: 1280×800 or 640×400, up to 5).
 - **Video:** The Chrome Web Store takes a YouTube link for the promo video, not a file. Upload the recording to YouTube (Public or Unlisted) and paste its link in the listing.

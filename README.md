@@ -7,9 +7,9 @@
 
 ![The YTMusicTaskbar widget on the Windows 11 taskbar, with the song card above it showing the line being sung (lyrics blurred for copyright)](docs/images/hero.png)
 
-<p align="center"><a href="https://github.com/marcinbuk/YTMusicTaskbar/releases/latest"><b>⬇ Download for Windows</b></a> · <a href="https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak"><b>➕ Add the browser extension</b></a></p>
+<p align="center"><a href="https://github.com/marcinbuk/YTMusicTaskbar/releases/latest"><b>Download for Windows</b></a> · <a href="https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak"><b>Add the browser extension</b></a></p>
 
-**Your music, one click away.** YTMusicTaskbar brings playback controls, queues, and playlists to your Windows taskbar, so you can stay in the moment instead of switching windows. It works with YouTube Music and, with the optional browser extension, supported media players in your browser.
+YTMusicTaskbar puts playback controls, queues, and playlists on your Windows taskbar, so you don’t have to switch windows. It works with YouTube Music and, with the optional browser extension, supported media players in your browser.
 
 No YTMusicTaskbar account, cloud sync, or telemetry. Playback and preferences stay on your PC; the widget and browser bridge communicate over localhost.
 
@@ -38,7 +38,7 @@ Install the optional [YTMusicTaskbar Bridge extension from the Chrome Web Store]
 
 The extension runs only on the media sites listed in its manifest. See the [privacy policy](PRIVACY.md) for details.
 
-Open the extension’s popup to see whether the widget is connected. If the widget is not installed, **Download** gets the installer in one click. The popup also tells you when a newer version of the extension or the widget is available, and its **Report a bug**, **Suggest an idea**, and **Get help** buttons open a GitHub form with the version details already filled in.
+Open the extension’s popup to see whether the widget is connected. If the widget is not installed, **Download installer** gets it in one click. The popup also tells you when a newer version of the extension or the widget is available, and its **Report a bug**, **Suggest an idea**, and **Get help** buttons open a GitHub form with the version details already filled in.
 
 ## Kodi Picture-in-Picture
 
@@ -48,11 +48,11 @@ The PiP add-on is also available as a standalone ZIP in [Releases](https://githu
 
 ## Updates, settings, and support
 
-- **Updates:** Automatic checks run about every 12 hours. Set `AutoUpdate` in `Settings.inc` to `Auto`, `Prompt`, or `Off`, or choose **Check for Updates** from the widget menu.
-- **Settings:** Right-click the widget and choose **Widget Settings**, or open `Settings.inc` from the Start menu. Your `Settings.inc` and `Local.inc` are preserved during updates.
+- **Updates:** Automatic checks run about every 12 hours. Set `AutoUpdate` in `Settings.inc` to `Auto`, `Prompt`, or `Off`, or choose **Check for updates** from the widget menu.
+- **Settings:** Right-click the widget and choose **Widget settings**, or open `Settings.inc` from the Start menu. Your `Settings.inc` and `Local.inc` are preserved during updates.
 - **Lyrics:** Lyrics come from YouTube Music. For songs it has no timed lyrics for, the widget also looks on [LRCLIB](https://lrclib.net). Add `LyricsLrclib=0` to `Settings.inc` to skip LRCLIB, or `Lyrics=0` to turn lyrics off.
 - **Uninstall:** Go to **Windows Settings → Apps → Installed apps → YTMusicTaskbar → Uninstall**.
-- **Report a problem:** Choose **Report Bug / Send Logs...** from the widget menu. The tool removes sensitive values from diagnostic logs, saves a ZIP on your Desktop, and opens an issue form. Review the report and submit it yourself.
+- **Report a problem:** Choose **Report a bug or send logs…** from the widget menu. The tool removes sensitive values from diagnostic logs, saves a ZIP on your Desktop, and opens an issue form. Review the report and submit it yourself.
 - **Need help or have an idea?** [Report a bug](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=bug_report.yml), [suggest a feature](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=feature_request.yml), or [ask for help](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=question.yml). Please check existing issues first.
 
 ## Privacy and license
@@ -63,4 +63,4 @@ YTMusicTaskbar is open source under the [MIT License](LICENSE). See [third-party
 
 Contributions are welcome. Start with the [contribution guide](CONTRIBUTING.md).
 
-If YTMusicTaskbar makes your day a little easier, ⭐ star this repository and [rate the extension](https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak/reviews). It helps more people find it.
+If you like YTMusicTaskbar, star this repository and [rate the extension](https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak/reviews). It helps more people find it.

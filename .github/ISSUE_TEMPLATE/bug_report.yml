@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to report this. If you used **Report Bug / Send Logs...** from the widget menu, a summary is on your clipboard (`Ctrl+V`) and a ZIP named `YTMusicTaskbar-Logs-*.zip` is on your Desktop. You can attach the ZIP below after reviewing it.
+        Thanks for taking the time to report this. If you used **Report a bug or send logs…** from the widget menu, a summary is on your clipboard (`Ctrl+V`) and a ZIP named `YTMusicTaskbar-Logs-*.zip` is on your Desktop. You can attach the ZIP below after reviewing it.
   - type: textarea
     id: description
     attributes:
@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: YTMusicTaskbar version
-      placeholder: e.g. v2.3.2
+      placeholder: e.g. v2.5.0
   - type: textarea
     id: logs
     attributes:

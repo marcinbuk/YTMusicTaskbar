@@ -8,7 +8,7 @@ The DLL names carry a number because Rainmeter locks a loaded DLL. The current n
 
 | `version.json` key | Binary | Source File | Purpose |
 |---|---|---|---|
-| `queuePlugin` | `plugins/YTMQueue24.dll` | `YTMQueue.c` | Queue (drag and drop to reorder), playlists, liked songs, multi-service search, history & Kodi popup WebSocket bridge (`127.0.0.1:8975` / `8976`) |
+| `queuePlugin` | `plugins/YTMQueue26.dll` | `YTMQueue.c` | Queue (drag and drop to reorder), playlists, liked songs, multi-service search, history & Kodi popup WebSocket bridge (`127.0.0.1:8975` / `8976`) |
 | `wallPlugin` | `plugins/YTMWall8.dll` | `YTMWall.c` | Desktop wallpaper from the current song cover or video thumbnail (`Ambient` / `Center` / `Fill`); restores the wallpaper that was set right before playback when paused |
 | `topPlugin` | `plugins/TaskbarTop7.dll` | `TaskbarTop.c` | Keeps taskbar widget positioned cleanly above Windows 11 taskbar, hides during fullscreen games/videos (while staying visible during screen recording / capture overlays) |
 | `keySkipPlugin` | `plugins/YTMKeySkip2.dll` | `YTMKeySkip.c` | Global Previous/Next track hotkeys (`PGUP`/`PGDN`) |
@@ -26,6 +26,12 @@ Prerequisites:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\plugins\src\build_plugins.ps1 -Plugin queue
+```
+
+Test which player the search in the queue popup asks (the test builds its own copy, Rainmeter is not used):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\tests\queue_plugin.tests.ps1
 ```
 
 Build the wallpaper plugin and test it on a simulated desktop (your real wallpaper is not touched):
@@ -48,9 +54,10 @@ To try a change without replacing the shipped DLLs, add `-OutDir $env:TEMP\ytm-b
 
 Rainmeter keeps a loaded DLL locked, so a changed plugin gets a new number:
 
-1. Change its name under `components` in `version.json` (for example `YTMQueue24.dll` → `YTMQueue25.dll`).
+1. Change its name under `components` in `version.json` (for example `YTMQueue26.dll` → `YTMQueue27.dll`).
 2. Build it with `build_plugins.ps1`; the new DLL takes the new name.
-3. Use the new name in `skin/` (the `Plugin=` lines) and delete the old DLL from `plugins/`.
+3. Use the new name in every `Plugin=` line under `skin/`, also in `skin/@Resources/Sources.inc`, and delete the old DLL from `plugins/`.
 4. Add the old name to `[InstallDelete]` in `installer/YTMusicTaskbar.iss`.
+5. Run `node --test tests/plugin_names.test.mjs`. Two versions loaded at once fight over the same ports, and the queue popup says "Disconnected".
 
 `tools/sync_live_to_repo.ps1` and the tests read the names from `version.json`, so they need no change.

@@ -8,103 +8,94 @@
 </head>
 <body>
   <header class="hdr">
-    <div class="brand">
-      <img src="icons/icon-48.png" alt="YTMusicTaskbar Bridge" class="logo" width="28" height="28" />
-      <div>
-        <div class="title">YTMusicTaskbar Bridge</div>
-        <div class="subtitle"><span id="versionLabel">v1.1.5</span><button id="updHint" class="upd-hint" type="button" hidden>Update available ↓</button></div>
-      </div>
+    <img src="icons/icon-48.png" alt="" width="28" height="28" />
+    <div class="hdr-text">
+      <h1>YTMusicTaskbar Bridge</h1>
+      <div class="meta"><span id="versionLabel">v1.2.0</span><button id="updHint" class="link" type="button" data-i18n="updateHint" hidden>Update available</button></div>
     </div>
-    <button id="reconnectBtn" class="btn-ghost" type="button" data-i18n="reconnect" data-i18n-title="reconnectTitle" title="Reconnect to the taskbar widget on this PC">Reconnect</button>
+    <button id="reconnectBtn" class="btn" type="button" data-i18n="reconnect" data-i18n-title="reconnectTitle" title="Reconnect to the taskbar widget on this PC">Reconnect</button>
   </header>
 
   <!-- Shown when neither local connection works: the desktop app is missing or not running -->
-  <section class="card setup" id="setupCard" hidden>
-    <div class="setup-title" id="setupTitle" data-i18n="setupTitle">Taskbar widget not found</div>
-    <div class="setup-text" id="setupText" data-i18n="setupText">This extension works with the free YTMusicTaskbar app for Windows. Download the installer, run it, then come back here.</div>
-    <div class="setup-actions" id="setupActions">
-      <button id="downloadBtn" class="btn-primary" type="button" data-i18n="download">Download installer</button>
+  <section class="setup" id="setupCard" hidden>
+    <h2 id="setupTitle" data-i18n="setupTitle">Taskbar widget not found</h2>
+    <p id="setupText" data-i18n="setupText">This extension works with the free YTMusicTaskbar app for Windows. Download the installer, run it, then come back here.</p>
+    <div class="actions" id="setupActions">
+      <button id="downloadBtn" class="btn main" type="button" data-i18n="download">Download installer</button>
       <a href="https://github.com/marcinbuk/YTMusicTaskbar#get-started" target="_blank" rel="noopener noreferrer" data-i18n="howToInstall">How to install</a>
     </div>
-    <div class="setup-msg" id="setupMsg" hidden></div>
-    <div class="setup-note" id="setupNote" data-i18n="setupNote">Already installed? Start Rainmeter, then press Reconnect.</div>
+    <p class="msg" id="setupMsg" hidden></p>
+    <p id="setupNote" data-i18n="setupNote">Already installed? Start Rainmeter, then press Reconnect.</p>
   </section>
 
-  <section class="card">
-    <div class="section-label" data-i18n="localConnection">Connection to this PC</div>
-    <div class="status-row">
+  <section>
+    <h2 data-i18n="localConnection">Connection to this PC</h2>
+    <div class="row" title="127.0.0.1:8974">
       <span class="dot" id="dotWnp"></span>
-      <span class="status-name"><span data-i18n="statusWidget">Taskbar widget</span> <span class="muted">(:8974)</span></span>
-      <span class="status-val" id="txtWnp" data-i18n="checking">Checking…</span>
+      <span class="name" data-i18n="statusWidget">Taskbar widget</span>
+      <span class="value" id="txtWnp" data-i18n="checking">Checking…</span>
     </div>
-    <div class="status-row">
+    <div class="row" title="127.0.0.1:8975">
       <span class="dot" id="dotQueue"></span>
-      <span class="status-name"><span data-i18n="statusQueue">Queue, playlists &amp; PiP</span> <span class="muted">(:8975)</span></span>
-      <span class="status-val" id="txtQueue" data-i18n="checking">Checking…</span>
+      <span class="name" data-i18n="statusQueue">Queue, playlists &amp; PiP</span>
+      <span class="value" id="txtQueue" data-i18n="checking">Checking…</span>
     </div>
   </section>
 
-  <section class="card" id="nowPlayingCard">
-    <div class="section-label">
-      <span data-i18n="activeTab">Active browser tab</span>
-      <span class="pill" id="siteBadge" data-i18n="idle">Idle</span>
+  <section>
+    <div class="split">
+      <h2 data-i18n="activeTab">Active browser tab</h2>
+      <span class="value" id="siteBadge"></span>
     </div>
-    <div class="np-title" id="npTitle" data-i18n="noMediaTitle">No active media tab</div>
+    <div class="np-title" id="npTitle" data-i18n="noMediaTitle">Nothing is playing</div>
     <div class="np-artist" id="npArtist" data-i18n="noMediaHint">Open YouTube, Spotify, Twitch, Kick or SoundCloud</div>
+    <div class="progress" id="npProgress" hidden><div id="npProgressFill"></div></div>
   </section>
 
-  <section class="card">
-    <div class="section-label" data-i18n="enabledSites">Enabled media sites</div>
-    <div class="chips" id="siteChips"></div>
+  <section>
+    <h2 data-i18n="enabledSites">Enabled sites</h2>
+    <div class="sites" id="siteList"></div>
   </section>
 
-  <section class="card">
-    <div class="section-label" data-i18n="options">Options</div>
-    <label class="toggle-row">
-      <span data-i18n="optSanitize">Clean artist names (remove “- Topic”, “VEVO”)</span>
-      <input type="checkbox" id="optSanitizeArtist" />
-    </label>
-    <label class="toggle-row">
-      <span data-i18n="optDesktop">Prefer desktop players when active</span>
-      <input type="checkbox" id="optDesktopPlayers" />
-    </label>
+  <section>
+    <h2 data-i18n="options">Options</h2>
+    <label class="check"><input type="checkbox" id="optSanitizeArtist" /><span data-i18n="optSanitize">Remove “- Topic” and “VEVO” from artist names</span></label>
+    <label class="check"><input type="checkbox" id="optDesktopPlayers" /><span data-i18n="optDesktop">Prefer desktop players when active</span></label>
   </section>
 
-  <section class="card" id="verCard">
-    <div class="section-label" data-i18n="versions">Versions</div>
-    <div class="ver-row">
-      <span class="ver-name" data-i18n="verExtension">Extension</span>
-      <span class="ver-num" id="verExt">–</span>
-      <span class="ver-state" id="verExtState"></span>
+  <section id="verCard">
+    <h2 data-i18n="versions">Versions</h2>
+    <div class="row">
+      <span class="name" data-i18n="verExtension">Extension</span>
+      <span class="value" id="verExt">–</span>
+      <span class="value state" id="verExtState"></span>
     </div>
-    <div class="ver-row">
-      <span class="ver-name" data-i18n="verWidget">Taskbar widget</span>
-      <span class="ver-num" id="verApp">–</span>
-      <span class="ver-state" id="verAppState"></span>
+    <div class="row">
+      <span class="name" data-i18n="verWidget">Taskbar widget</span>
+      <span class="value" id="verApp">–</span>
+      <span class="value state" id="verAppState"></span>
     </div>
-    <div class="ver-actions">
-      <button id="updateExtBtn" class="btn-primary" type="button" data-i18n="updateExt" hidden>Update extension</button>
-      <button id="updateAppBtn" class="btn-primary" type="button" data-i18n="updateApp" hidden>Download widget update</button>
+    <div class="actions" id="verActions" hidden>
+      <button id="updateExtBtn" class="btn" type="button" data-i18n="updateExt" hidden>Update extension</button>
+      <button id="updateAppBtn" class="btn main" type="button" data-i18n="updateApp" hidden>Download widget update</button>
     </div>
-    <div class="setup-msg" id="verMsg" hidden></div>
+    <p class="msg" id="verMsg" hidden></p>
   </section>
 
-  <section class="card">
-    <div class="section-label" data-i18n="feedback">Feedback &amp; help</div>
+  <section>
+    <h2 data-i18n="feedback">Feedback &amp; help</h2>
     <div class="fb">
-      <button class="fb-btn" id="fbBug" type="button"><span class="fb-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m8 2 1.88 1.88"/><path d="M14.12 3.88 16 2"/><path d="M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6"/><path d="M12 20v-9"/><path d="M6.53 9C4.6 8.8 3 7.1 3 5"/><path d="M6 13H2"/><path d="M3 21c0-2.1 1.7-3.9 3.8-4"/><path d="M20.97 5c0 2.1-1.6 3.8-3.5 4"/><path d="M22 13h-4"/><path d="M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg></span><span data-i18n="fbBug">Report a bug</span></button>
-      <button class="fb-btn" id="fbIdea" type="button"><span class="fb-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg></span><span data-i18n="fbIdea">Suggest an idea</span></button>
-      <button class="fb-btn" id="fbHelp" type="button"><span class="fb-ico" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></span><span data-i18n="fbHelp">Get help</span></button>
+      <button class="btn" id="fbBug" type="button" data-i18n="fbBug">Report a bug</button>
+      <button class="btn" id="fbIdea" type="button" data-i18n="fbIdea">Suggest an idea</button>
+      <button class="btn" id="fbHelp" type="button" data-i18n="fbHelp">Get help</button>
     </div>
-    <div class="fb-note" data-i18n="fbNote">Opens a short form on GitHub (a free account is needed). Versions and connection status are filled in for you; no personal data.</div>
+    <p data-i18n="fbNote">Opens a short form on GitHub (a free account is needed). Versions and connection status are filled in for you; no personal data.</p>
   </section>
 
-  <footer class="ftr">
+  <footer>
     <a href="https://github.com/marcinbuk/YTMusicTaskbar" target="_blank" rel="noopener noreferrer">GitHub</a>
-    <span>·</span>
     <a href="https://github.com/marcinbuk/YTMusicTaskbar/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" data-i18n="privacy">Privacy</a>
-    <span>·</span>
-    <a href="https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak/reviews" target="_blank" rel="noopener noreferrer" data-i18n="rate">Rate ★</a>
+    <a href="https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak/reviews" target="_blank" rel="noopener noreferrer" data-i18n="rate">Rate this extension</a>
   </footer>
 
   <script src="popup.js"></script>

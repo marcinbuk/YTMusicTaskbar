@@ -1,6 +1,6 @@
 {
   "extDescription": { "message": "Steruj YouTube, Spotify, Twitchem, Kickiem i innymi z paska zadań Windows: co gra, pauza, następny, przewijanie i PiP." },
-  "rate": { "message": "Oceń ★" },
+  "rate": { "message": "Oceń rozszerzenie" },
   "reconnect": { "message": "Połącz ponownie" },
   "reconnectTitle": { "message": "Połącz ponownie z widżetem na tym komputerze" },
   "connecting": { "message": "Łączenie…" },
@@ -24,23 +24,14 @@
   "setupOffTitle": { "message": "Widżet nie działa" },
   "setupOffText": { "message": "YTMusicTaskbar jest zainstalowany, ale widżet jest wyłączony. Uruchom Rainmeter i kliknij „Połącz ponownie”." },
   "activeTab": { "message": "Aktywna karta" },
-  "idle": { "message": "Bezczynne" },
-  "noMediaTitle": { "message": "Żadna karta nic nie odtwarza" },
+  "noMediaTitle": { "message": "Nic teraz nie gra" },
   "noMediaHint": { "message": "Otwórz YouTube, Spotify, Twitch, Kick lub SoundCloud" },
   "statePlaying": { "message": "Odtwarzanie" },
   "statePaused": { "message": "Pauza" },
   "stateStopped": { "message": "Zatrzymane" },
   "enabledSites": { "message": "Włączone serwisy" },
-  "disableSite": {
-    "message": "Wyłącz $SITE$",
-    "placeholders": { "site": { "content": "$1" } }
-  },
-  "enableSite": {
-    "message": "Włącz $SITE$",
-    "placeholders": { "site": { "content": "$1" } }
-  },
   "options": { "message": "Opcje" },
-  "optSanitize": { "message": "Czyść nazwy wykonawców (usuń „- Topic”, „VEVO”)" },
+  "optSanitize": { "message": "Usuwaj „- Topic” i „VEVO” z nazw wykonawców" },
   "optDesktop": { "message": "Preferuj odtwarzacze z komputera, gdy grają" },
   "versions": { "message": "Wersje" },
   "verExtension": { "message": "Rozszerzenie" },

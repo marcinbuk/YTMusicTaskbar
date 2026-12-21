@@ -250,7 +250,7 @@ async function startBridge(t, { setup = null, env = {} } = {}) {
   const exited = new Promise((r) => child.once("exit", r));
 
   const b = {
-    tmp, pear, wnp, queue, child,
+    tmp, pear, wnp, queue, child, lockPort,
     logText: () => { try { return fs.readFileSync(log, "utf8"); } catch { return ""; } },
     status: async () => (await fetch(`http://127.0.0.1:${lockPort}/status`)).json(),
   };
@@ -318,8 +318,8 @@ test("repeated failures show one 'reconnecting' note, and the next good answer s
       pear.routes.set("GET /api/v1/queue-lite", () => (down ? { status: 500, body: { error: "renderer busy" } } : liteQueue(3)));
     },
   });
-  const note = await waitFor(() => b.queue.notes().find((m) => m.text.includes("reconnecting")), 10000, "the 'reconnecting' note");
-  assert.match(note.text, /^NOTE 4500 Cached data/);
+  const note = await waitFor(() => b.queue.notes().find((m) => m.text.includes("Reconnecting to YouTube Music")), 10000, "the 'reconnecting' note");
+  assert.match(note.text, /^NOTE 4500 Reconnecting to YouTube Music/);
   const firstTry = b.pear.of("/api/v1/queue-lite")[0].start;
   // Three tries with pauses of ~450 and ~900 ms come before the note
   assert.ok(note.at - firstTry >= 1300, `the note came ${note.at - firstTry} ms after the first try`);
@@ -328,7 +328,7 @@ test("repeated failures show one 'reconnecting' note, and the next good answer s
   assert.equal(st.pearHealth.stale, true);
   assert.equal(st.pearHealth.staleEndpoints.queue, true);
   assert.ok(b.pear.of("/api/v1/queue-lite").length >= 6, "every failed refresh tried three times");
-  assert.equal(b.queue.notes().filter((m) => m.text.includes("reconnecting")).length, 1, "one note, not one per failure");
+  assert.equal(b.queue.notes().filter((m) => m.text.includes("Reconnecting to YouTube Music")).length, 1, "one note, not one per failure");
 
   down = false;
   b.queue.send("GET");
@@ -438,7 +438,21 @@ test("after waking up, the sleep does not count as listening time and the bridge
   assert.ok(woke && Number(woke[1]) >= 5, "the wake-up is logged");
   await waitFor(() => b.pear.of("/api/v1/song").some((r) => r.start >= resumedAt + 1500), 8000, "the song to be asked for again");
   await waitFor(async () => (await b.status()).pearHealth.staleEndpoints.queue, 10000, "the failed refresh after waking");
-  assert.equal(b.queue.notes().filter((m) => m.at >= resumedAt && m.text.includes("reconnecting")).length, 0,
+  assert.equal(b.queue.notes().filter((m) => m.at >= resumedAt && m.text.includes("Reconnecting to YouTube Music")).length, 0,
     "no 'reconnecting' note for requests that fail right after waking");
   assert.ok((await b.status()).lastWakeAt >= suspendedAt);
+});
+
+test("the Kodi search box really starts, and a helper that fails is written to the log", { skip: process.platform !== "win32" && "needs Windows" }, async (t) => {
+  // PowerShell without a console quits at once with code 0, so only the script itself can prove that it ran
+  const helpers = fs.mkdtempSync(path.join(os.tmpdir(), "ytm-bridge-helpers-"));
+  t.after(() => fs.rmSync(helpers, { recursive: true, force: true }));
+  const ran = path.join(helpers, "ran.txt");
+  fs.writeFileSync(path.join(helpers, "ytm_kodi_search.ps1"),
+    "param([int]$Port, [string]$Initial, [int]$OffsetX)\r\n[IO.File]::WriteAllText(\"$PSScriptRoot\\ran.txt\", \"$Port\")\r\nexit 3\r\n");
+  const b = await startBridge(t, { env: { YTM_HELPER_DIR: helpers } });
+  const res = await fetch(`http://127.0.0.1:${b.lockPort}/kodi/search/prompt`, { headers: { "X-YTM-Bridge": "1" } });
+  assert.equal(res.status, 200);
+  assert.equal(await waitFor(() => fs.existsSync(ran) && fs.readFileSync(ran, "utf8"), 15000, "the search box script to run"), String(b.lockPort));
+  await waitFor(() => b.logText().includes("Kodi search box: PowerShell ended with code 3"), 5000, "the failure in the log");
 });

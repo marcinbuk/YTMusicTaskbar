@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Installer version (e.g. 2.4.2); a run started from a v* tag uses the tag's version"
+        description: "Installer version (e.g. 2.5.0); a run started from a v* tag uses the tag's version"
         required: true
-        default: "2.4.2"
+        default: "2.5.0"
       publish:
         description: "Publish a GitHub Release (tag v<version>) with the built files"
         type: boolean

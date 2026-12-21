@@ -29,6 +29,20 @@ function logLine(msg) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Starts a hidden Windows PowerShell for a helper script. Never pass detached: true here: it takes the console away,
+// and without one powershell.exe quits at once with code 0, so the helper does nothing and nobody notices.
+function startPowerShell(what, args) {
+  const failed = (why) => logLine(`${what}: PowerShell ${why}`);
+  try {
+    const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", ...args], { stdio: "ignore", windowsHide: true });
+    child.on("error", (err) => failed(`did not start (${err?.message || err})`));
+    child.on("exit", (code) => { if (code) failed(`ended with code ${code}`); });
+    child.unref();
+  } catch (err) {
+    failed(`did not start (${err?.message || err})`);
+  }
+}
 let extras = null; // ytm_extras.mjs (section 14): search, recently played, playlists, auto-resume, quieter games, sleep timer
 
 // --- 1. Single-instance lock (also a tiny local control endpoint for the widget: /status, /kodi/pip) ---
@@ -281,7 +295,7 @@ function readAppVersion() {
       }
     } catch {}
   }
-  return "2.4.2";
+  return "2.5.0";
 }
 const APP_VERSION = readAppVersion();
 
@@ -321,7 +335,7 @@ function markPearStale(kind, reason = "") {
   const justWoke = now - lastWakeMs < 20000;
   if (!justWoke && (!wasStale || now - pearHealth.lastStaleNoteAt > 15000)) {
     pearHealth.lastStaleNoteAt = now;
-    sendQueueNote("Cached data — reconnecting to YouTube Music…", 4500);
+    sendQueueNote("Reconnecting to YouTube Music…", 4500);
   }
 }
 
@@ -1303,9 +1317,9 @@ async function syncPlaylists(force = false) {
     for (const x of mine) {
       if (!x?.id || !x?.title) continue;
       const id = String(x.id);
-      let sub = String(x.sub || "Moja playlista");
+      let sub = String(x.sub || "Playlist");
       if (id === "LM" && sub.toLowerCase().includes("autoplaylista")) {
-        sub = likedLastItems.length > 0 ? `Liked Songs • ${likedLastItems.length}` : "Liked Songs";
+        sub = songCount(likedLastItems.length);
       }
       out.push({ id, cat: 1, title: String(x.title), sub, cover: toJpegUrl(x.cover || "", 120) });
     }
@@ -1321,6 +1335,10 @@ async function syncPlaylists(force = false) {
     plInFlight = false;
     resumeExpandAfterLoad();
   }
+}
+
+function songCount(n) {
+  return n > 0 ? `${n} ${n === 1 ? "song" : "songs"}` : "Playlist";
 }
 
 function sendLikedFrame(enqueueCenter = null) {
@@ -1377,7 +1395,7 @@ async function syncLikedSongs(force = false) {
     sendLikedFrame(likedViewOffset >= 0 ? likedViewOffset : 0);
     const lm = plLastItems.find((p) => p.id === "LM");
     if (lm) {
-      lm.sub = out.length > 0 ? `Liked Songs • ${out.length}` : "Liked Songs";
+      lm.sub = songCount(out.length);
       sendPlaylistsFrame();
     }
   } finally {
@@ -3035,7 +3053,7 @@ function kodiApplyItem(item) {
     const s = Number(item.season);
     const e = Number(item.episode);
     const se = (s >= 0 && e >= 0) ? ` • S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}` : "";
-    artist = (kodiStrip(item.showtitle) || "TV Show") + se;
+    artist = (kodiStrip(item.showtitle) || "TV show") + se;
   } else if (type === "movie") {
     artist = Number(item.year) > 0 ? `Movie • ${item.year}` : "Movie";
   } else if (type === "channel") {
@@ -3744,7 +3762,7 @@ const kodiRel = {
   recMsg: "No recommendations for this title",
   headBase: "Kodi",
   subBase: "",
-  msg: "Nic nie gra w Kodi",
+  msg: "Nothing is playing in Kodi",
   seq: 0,
   lastInc: "",
   popupOpenedAt: 0,
@@ -4151,29 +4169,25 @@ function kodiRelWriteInc(immediate = false) {
   let head = kodiRel.headBase;
   let sub = kodiRel.subBase;
   let msg = kodiRel.msg;
-  let iconMode = showEp ? "tv" : "film";
   let canOpenAll = 0;
 
   if (tab === "cont") {
-    head = "Continue Watching";
-    sub = kodiRel.contItems.length > 0 ? "Click to play in PiP" : "Elementum • Kodi";
-    msg = "Nothing watched yet — click Search";
-    iconMode = "cont";
+    head = "Continue watching";
+    sub = kodiRel.contItems.length > 0 ? "Click to play in PiP" : "";
+    msg = "Nothing watched yet, start with Search";
   } else if (tab === "search") {
     head = kodiRel.searchQuery ? `Search: ${kodiRel.searchQuery}` : "Search Elementum";
-    sub = viewStatus === "loading" ? "Searching catalog…" : (total > 0 ? "Click a movie (PiP) or show (episodes)" : "Elementum • Kodi");
+    sub = total > 0 ? "Movies play in PiP, shows open their seasons" : "";
     msg = viewStatus === "loading"
-      ? `Searching "${kodiRel.searchQuery}"…`
+      ? "Searching…"
       : (kodiRel.searchQuery ? `No results for "${kodiRel.searchQuery}"` : "Click the search icon to find a movie or show");
-    iconMode = "search";
   } else if (tab === "browse") {
-    head = kodiRel.browseTitle || "TV Show";
-    sub = kodiRel.browseSub || "Select an item";
-    msg = viewStatus === "loading" ? "Fetching list…" : "No items to display";
-    iconMode = "tv";
+    head = kodiRel.browseTitle || "TV show";
+    sub = kodiRel.browseSub;
+    msg = viewStatus === "loading" ? "Loading…" : "Nothing here yet";
     canOpenAll = kodiRel.browseListPath ? 1 : 0;
   } else if (kodiRel.isSeries) {
-    head = showEp ? "Next Episodes" : "Recommended Shows";
+    head = showEp ? "Next episodes" : "Recommended shows";
     if (ready && total === 0) msg = showEp ? kodiRel.epMsg : kodiRel.recMsg;
     canOpenAll = (showEp ? kodiRel.epListPath : kodiRel.recListPath) && total > 0 ? 1 : 0;
   } else {
@@ -4186,39 +4200,38 @@ function kodiRelWriteInc(immediate = false) {
     sub = sub ? `${sub} • ${a}–${b} of ${total}` : `${a}–${b} of ${total}`;
   }
 
-  // Dynamic 3-slot pill bar
+  // Up to 3 tabs; the skin shows the count after the name in a quieter color
+  const counted = (name, n) => (n > 0 ? `${name} ${n}` : name);
   const slots = [];
   if (tab === "browse") {
-    slots.push({ id: "back", lbl: "← Back", act: 0 });
+    slots.push({ id: "back", lbl: "Back", act: 0 });
     slots.push({ id: "cont", lbl: "Continue", act: 0 });
     slots.push({ id: "search", lbl: "Search", act: 0 });
   } else if (tab === "search") {
-    if (kodiRel.isSeries) slots.push({ id: "ep", lbl: `Episodes (${kodiRel.epItems.length})`, act: 0 });
-    else if (isPlayingRel) slots.push({ id: "rec", lbl: `Related (${kodiRel.recItems.length})`, act: 0 });
-    slots.push({ id: "search", lbl: `Results (${kodiRel.searchItems.length})`, act: 1 });
-    slots.push({ id: "cont", lbl: `Continue (${kodiRel.contItems.length})`, act: 0 });
+    if (kodiRel.isSeries) slots.push({ id: "ep", lbl: counted("Episodes", kodiRel.epItems.length), act: 0 });
+    else if (isPlayingRel) slots.push({ id: "rec", lbl: counted("Related", kodiRel.recItems.length), act: 0 });
+    slots.push({ id: "search", lbl: counted("Results", kodiRel.searchItems.length), act: 1 });
+    slots.push({ id: "cont", lbl: counted("Continue", kodiRel.contItems.length), act: 0 });
   } else if (kodiRel.isSeries) {
-    slots.push({ id: "ep", lbl: `Episodes (${kodiRel.epItems.length})`, act: tab === "ep" ? 1 : 0 });
-    slots.push({ id: "rec", lbl: `Related (${kodiRel.recItems.length})`, act: tab === "rec" ? 1 : 0 });
+    slots.push({ id: "ep", lbl: counted("Episodes", kodiRel.epItems.length), act: tab === "ep" ? 1 : 0 });
+    slots.push({ id: "rec", lbl: counted("Related", kodiRel.recItems.length), act: tab === "rec" ? 1 : 0 });
     slots.push({ id: "cont", lbl: "Continue", act: tab === "cont" ? 1 : 0 });
   } else if (isPlayingRel) {
-    slots.push({ id: "rec", lbl: `Related (${kodiRel.recItems.length})`, act: tab === "rec" ? 1 : 0 });
-    slots.push({ id: "cont", lbl: `Continue (${kodiRel.contItems.length})`, act: tab === "cont" ? 1 : 0 });
+    slots.push({ id: "rec", lbl: counted("Related", kodiRel.recItems.length), act: tab === "rec" ? 1 : 0 });
+    slots.push({ id: "cont", lbl: counted("Continue", kodiRel.contItems.length), act: tab === "cont" ? 1 : 0 });
     slots.push({ id: "search", lbl: "Search", act: 0 });
   } else {
-    slots.push({ id: "cont", lbl: `Continue (${kodiRel.contItems.length})`, act: tab === "cont" ? 1 : 0 });
+    slots.push({ id: "cont", lbl: counted("Continue", kodiRel.contItems.length), act: tab === "cont" ? 1 : 0 });
     slots.push({ id: "search", lbl: "Search", act: 0 });
   }
   while (slots.length < 3) slots.push({ id: "", lbl: "", act: 0, hidden: true });
 
   const strm = kodiStreamDisplay();
-  const iconIdx = iconMode === "tv" ? 1 : iconMode === "cont" ? 2 : iconMode === "search" ? 3 : 0;
+
   const lines = [
     "[Variables]",
     `KMode=${viewStatus}`,
     `KEp=${showEp ? 1 : 0}`,
-    `KIconMode=${iconMode}`,
-    `KIconIdx=${iconIdx}`,
     `KHasTabs=${kodiRel.isSeries ? 1 : 0}`,
     `KTab=${tab === "rec" ? 1 : 0}`,
     `KEpTabAct=${tab === "ep" ? 1 : 0}`,
@@ -4359,7 +4372,7 @@ function kodiRelOnItem() {
     const keepBrowse = kodiRel.tab === "search" || kodiRel.tab === "browse";
     kodiRelSet({
       status: "none", isSeries: false, tab: keepBrowse ? kodiRel.tab : "cont", offset: keepBrowse ? kodiRel.offset : 0,
-      headBase: "Kodi", subBase: "", msg: "Nic nie gra w Kodi",
+      headBase: "Kodi", subBase: "", msg: "Nothing is playing in Kodi",
       epItems: [], recItems: [], prevEp: null, epListPath: "", recListPath: "",
       lastSyncedQueueKey: "",
     });
@@ -4368,22 +4381,22 @@ function kodiRelOnItem() {
   if (key.startsWith("other|")) {
     kodiRelSet({
       status: "empty", isSeries: false, tab: "rec", offset: 0,
-      headBase: "Recommended Movies", subBase: kodi.title, msg: "No recommendations for this title",
+      headBase: "Recommended movies", subBase: kodi.title, msg: "No recommendations for this title",
       epItems: [], recItems: [], prevEp: null, epListPath: "", recListPath: "",
     });
     return;
   }
   const it = kodi.rawItem;
   const isSeries = kodiRelIsEp(it);
-  const showTitle = kodiStrip(it.showtitle) || "TV Show";
+  const showTitle = kodiStrip(it.showtitle) || "TV show";
   kodiRelSet({
     status: "loading",
     isSeries,
     tab: isSeries ? "ep" : "rec",
     offset: 0,
-    headBase: isSeries ? "Next Episodes" : "Recommended Movies",
-    subBase: isSeries ? `${showTitle} • Season ${it.season}` : `Similar to: ${kodi.title}`,
-    msg: "Szukam w Elementum…",
+    headBase: isSeries ? "Next episodes" : "Recommended movies",
+    subBase: isSeries ? `${showTitle} • Season ${it.season}` : `Similar to ${kodi.title}`,
+    msg: "Searching Elementum…",
     epItems: [],
     recItems: [],
     prevEp: null,
@@ -4441,8 +4454,7 @@ async function kodiRelMovies(it) {
     if (t.toLowerCase() === title.toLowerCase() && (!Number(it.year) || Number(f.year) === Number(it.year))) continue;
     const bits = [];
     if (Number(f.year) > 0) bits.push(String(f.year));
-    if (Number(f.rating) > 0) bits.push(`★ ${Number(f.rating).toFixed(1).replace(".", ",")}`);
-    bits.push("Elementum");
+    if (Number(f.rating) > 0) bits.push(`★ ${Number(f.rating).toFixed(1)}`);
     items.push({
       title: t,
       sub: bits.join(" • "),
@@ -4483,8 +4495,7 @@ async function kodiRelShowsRecommended(showTmdb, showImdb, showTitle) {
     if (showTitle && t.toLowerCase() === showTitle.toLowerCase()) continue;
     const bits = [];
     if (Number(f.year) > 0) bits.push(String(f.year));
-    if (Number(f.rating) > 0) bits.push(`★ ${Number(f.rating).toFixed(1).replace(".", ",")}`);
-    bits.push("Elementum");
+    if (Number(f.rating) > 0) bits.push(`★ ${Number(f.rating).toFixed(1)}`);
     items.push({
       title: t,
       sub: bits.join(" • "),
@@ -4559,7 +4570,7 @@ async function kodiRelEpisodes(it) {
         if (epItems.length >= KODI_REL_MAX_EP) break;
         epItems.push({
           title: `${x.episode}. ${x.title}`,
-          sub: `S${String(s).padStart(2, "0")}E${String(x.episode).padStart(2, "0")} • Elementum`,
+          sub: `S${String(s).padStart(2, "0")}E${String(x.episode).padStart(2, "0")}`,
           art: x.art,
           kind: "still",
           action: "play",
@@ -4573,7 +4584,7 @@ async function kodiRelEpisodes(it) {
             if (epItems.length >= KODI_REL_MAX_EP) break;
             epItems.push({
               title: `${x.episode}. ${x.title}`,
-              sub: `Season ${s + 1} • S${String(s + 1).padStart(2, "0")}E${String(x.episode).padStart(2, "0")} • Elementum`,
+              sub: `S${String(s + 1).padStart(2, "0")}E${String(x.episode).padStart(2, "0")} • Next season`,
               art: x.art,
               kind: "still",
               action: "play",
@@ -4622,9 +4633,7 @@ async function kodiRelEpisodes(it) {
           const t = cleanEpisodeTitle(f.title || f.label, epNum);
           epItems.push({
             title: `${epNum}. ${t}`,
-            sub: season !== s
-              ? `Season ${season} • S${String(season).padStart(2, "0")}E${String(epNum).padStart(2, "0")} • Elementum`
-              : `S${String(season).padStart(2, "0")}E${String(epNum).padStart(2, "0")} • Elementum`,
+            sub: `S${String(season).padStart(2, "0")}E${String(epNum).padStart(2, "0")}${season !== s ? " • Next season" : ""}`,
             art: f.art?.thumb || f.thumbnail || f.art?.["tvshow.fanart"] || "",
             kind: "still",
             action: sid ? "play" : "dir",
@@ -4642,7 +4651,7 @@ async function kodiRelEpisodes(it) {
     }
   }
 
-  // 3) Also fetch recommended similar TV shows (for the "Polecane" tab!)
+  // 3) Also fetch recommended similar TV shows (for the Related tab)
   const rec = await kodiRelShowsRecommended(showTmdb, showImdb, showTitle);
 
   return {
@@ -4859,7 +4868,7 @@ function kodiWritePipStatus(title, sub) {
 
 function kodiFormatRate(bps) {
   const n = Number(bps) || 0;
-  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1).replace(".", ",")} MB/s`;
+  if (n >= 1024 * 1024) return `${(n / (1024 * 1024)).toFixed(1)} MB/s`;
   if (n >= 1024) return `${Math.round(n / 1024)} KB/s`;
   return "";
 }
@@ -4903,12 +4912,12 @@ function kodiStartSwitchProgress(label) {
         const minAdded = Math.floor(kodi.switchingStartAt / 1000) - 5;
         const fresh = list.find((t) => t && (!kodi.switchPrevIds.has(String(t.id || "")) || Number(t.added_time) >= minAdded));
         if (fresh) {
-          const st = String(fresh.status || "Buforowanie").trim();
+          const st = String(fresh.status || "Buffering").trim();
           const pct = Math.max(0, Math.min(100, Math.round(Number(fresh.progress) || 0)));
           const rate = kodiFormatRate(fresh.download_rate);
           const bits = [`${st} ${pct}%`];
           if (rate) bits.push(rate);
-          if (Number(fresh.seeders) > 0) bits.push(`${fresh.seeders} seed.`);
+          if (Number(fresh.seeders) > 0) bits.push(`${fresh.seeders} ${Number(fresh.seeders) === 1 ? "seed" : "seeds"}`);
           sub = bits.join(" • ");
         }
       }
@@ -4992,22 +5001,11 @@ async function kodiRestorePipIfWanted() {
 
 function kodiActivateWindow() {
   if (process.env.YTM_NO_SKIN_WATCH === "1") return;
-  try {
-    const child = spawn(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-NonInteractive",
-        "-WindowStyle",
-        "Hidden",
-        "-Command",
-        "Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).AppActivate('Kodi') | Out-Null",
-      ],
-      { detached: true, stdio: "ignore", windowsHide: true }
-    );
-    child.on("error", () => {});
-    child.unref();
-  } catch {}
+  startPowerShell("Kodi to the front", [
+    "-NonInteractive",
+    "-Command",
+    "Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).AppActivate('Kodi') | Out-Null",
+  ]);
 }
 
 async function kodiLeavePipIfActive() {
@@ -5112,11 +5110,11 @@ function kodiHistoryRebuildItems() {
           openUrl = elementumEpisodePlayUrl(h.tmdb, targetS, targetE, h.title);
         }
         const se = `S${String(targetS).padStart(2, "0")}E${String(targetE).padStart(2, "0")}`;
-        sub = `Next: ${se}${h.nextEp?.epTitle ? ` • ${h.nextEp.epTitle}` : ""} • PiP`;
+        sub = `Next: ${se}${h.nextEp?.epTitle ? ` • ${h.nextEp.epTitle}` : ""}`;
       } else {
         const se = `S${String(s).padStart(2, "0")}E${String(e).padStart(2, "0")}`;
         const prog = pos > 15 && dur > 0 ? `${fmtMediaTime(pos)} / ${fmtMediaTime(dur)}` : "";
-        sub = [se, prog || h.epTitle, "PiP"].filter(Boolean).join(" • ");
+        sub = [se, prog || h.epTitle].filter(Boolean).join(" • ");
       }
       items.push({
         title: h.title || `Show #${h.tmdb}`,
@@ -5137,7 +5135,6 @@ function kodiHistoryRebuildItems() {
       const bits = ["Movie"];
       if (Number(h.year) > 0) bits.push(String(h.year));
       if (prog) bits.push(prog);
-      bits.push("PiP");
       items.push({
         title: h.title || `Movie #${h.tmdb}`,
         sub: bits.join(" • "),
@@ -5229,7 +5226,7 @@ function kodiHistoryRecordPlayback(force = false) {
       key: `show:${showTmdb}`,
       kind: "show",
       tmdb: showTmdb,
-      title: kodiStrip(it.showtitle) || "TV Show",
+      title: kodiStrip(it.showtitle) || "TV show",
       season: Number(it.season) || 1,
       episode: Number(it.episode) || 1,
       epTitle: cleanEpisodeTitle(it.title || it.label, Number(it.episode) || 1),
@@ -5410,14 +5407,12 @@ function kodiReadOffsetX() {
 }
 
 function kodiLaunchSearchPrompt() {
-  if (process.env.YTM_NO_SKIN_WATCH === "1") return;
-  const ps1 = path.join(path.dirname(SELF_FILE), "ytm_kodi_search.ps1");
-  if (!fs.existsSync(ps1)) return;
+  const dir = process.env.YTM_HELPER_DIR || (process.env.YTM_NO_SKIN_WATCH === "1" ? "" : path.dirname(SELF_FILE));
+  const ps1 = path.join(dir, "ytm_kodi_search.ps1");
+  if (!dir) return;
+  if (!fs.existsSync(ps1)) { logLine(`Kodi search box: ${ps1} is missing`); return; }
   const args = [
-    "-NoProfile",
     "-NonInteractive",
-    "-WindowStyle",
-    "Hidden",
     "-STA",
     "-File",
     ps1,
@@ -5427,11 +5422,7 @@ function kodiLaunchSearchPrompt() {
     String(kodiReadOffsetX()),
   ];
   if (kodiRel.searchQuery) args.push("-Initial", kodiRel.searchQuery);
-  try {
-    const child = spawn("powershell.exe", args, { detached: true, stdio: "ignore", windowsHide: true });
-    child.on("error", () => {});
-    child.unref();
-  } catch {}
+  startPowerShell("Kodi search box", args);
 }
 
 async function kodiDoSearch(query) {
@@ -5465,10 +5456,9 @@ async function kodiDoSearch(query) {
       const title = kodiStrip(mt === "tv" ? (r.name || r.original_name) : (r.title || r.original_title));
       if (!title) continue;
       const yr = parseInt(String(mt === "tv" ? r.first_air_date : r.release_date || "").slice(0, 4), 10) || 0;
-      const bits = [mt === "tv" ? "TV Show" : "Movie"];
+      const bits = [mt === "tv" ? "TV show" : "Movie"];
       if (yr > 1800) bits.push(String(yr));
-      if (Number(r.vote_average) > 0) bits.push(`★ ${Number(r.vote_average).toFixed(1).replace(".", ",")}`);
-      bits.push(mt === "tv" ? "episodes" : "PiP");
+      if (Number(r.vote_average) > 0) bits.push(`★ ${Number(r.vote_average).toFixed(1)}`);
       const art = r.poster_path ? `https://image.tmdb.org/t/p/w185${r.poster_path}` : "";
       items.push({
         title,
@@ -5503,9 +5493,8 @@ async function kodiDoSearch(query) {
         const title = kodiStrip(x.info?.title || x.label);
         if (!title) continue;
         const yr = Number(x.info?.year) || 0;
-        const bits = [mt === "tv" ? "TV Show" : "Movie"];
+        const bits = [mt === "tv" ? "TV show" : "Movie"];
         if (yr > 1800) bits.push(String(yr));
-        bits.push(mt === "tv" ? "episodes" : "PiP");
         items.push({
           title,
           sub: bits.join(" • "),
@@ -5555,7 +5544,7 @@ async function kodiBrowseShow(showItem) {
   kodiRel.tab = "browse";
   kodiRel.offset = 0;
   kodiRel.browseTitle = showItem.title;
-  kodiRel.browseSub = "Fetching seasons…";
+  kodiRel.browseSub = "Loading seasons…";
   kodiRel.browseKind = "poster";
   kodiRel.browseStatus = "loading";
   kodiRel.browseItems = [];
@@ -5599,9 +5588,8 @@ async function kodiBrowseShow(showItem) {
   }
   const items = seasons.map((s) => {
     const bits = [];
-    if (s.count > 0) bits.push(`${s.count} ep.`);
+    if (s.count > 0) bits.push(`${s.count} ${s.count === 1 ? "episode" : "episodes"}`);
     if (s.year > 1800) bits.push(String(s.year));
-    bits.push("click to choose episode");
     return {
       title: s.name,
       sub: bits.join(" • "),
@@ -5613,7 +5601,7 @@ async function kodiBrowseShow(showItem) {
       open: elementumSeasonEpisodesUrl(showItem.tmdb, s.season),
     };
   });
-  kodiRel.browseSub = items.length > 0 ? "Select season" : "No seasons";
+  kodiRel.browseSub = items.length > 0 ? "Choose a season" : "No seasons";
   kodiRel.browseItems = items;
   kodiRel.browseStatus = items.length > 0 ? "ready" : "empty";
   if (items.length > 0) await kodiRelImages(items.slice(0, KODI_REL_VISIBLE), kodiRel.seq);
@@ -5637,8 +5625,8 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
   }
   kodiRel.tab = "browse";
   kodiRel.offset = 0;
-  kodiRel.browseTitle = `${showItem.title} • S${String(seasonNum).padStart(2, "0")}`;
-  kodiRel.browseSub = "Fetching episodes…";
+  kodiRel.browseTitle = showItem.title;
+  kodiRel.browseSub = `Season ${seasonNum}`;
   kodiRel.browseKind = "still";
   kodiRel.browseStatus = "loading";
   kodiRel.browseItems = [];
@@ -5653,7 +5641,7 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
     if (elEps && elEps.length > 0) {
       eps = elEps.map((x) => ({
         title: `${x.episode}. ${x.title}`,
-        sub: `S${String(seasonNum).padStart(2, "0")}E${String(x.episode).padStart(2, "0")} • Elementum (PiP)`,
+        sub: `S${String(seasonNum).padStart(2, "0")}E${String(x.episode).padStart(2, "0")}`,
         art: x.art,
         kind: "still",
         action: "play",
@@ -5671,7 +5659,7 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
       const ttl = cleanEpisodeTitle(ep.name, en);
       eps.push({
         title: `${en}. ${ttl}`,
-        sub: `S${String(seasonNum).padStart(2, "0")}E${String(en).padStart(2, "0")} • Elementum (PiP)`,
+        sub: `S${String(seasonNum).padStart(2, "0")}E${String(en).padStart(2, "0")}`,
         art: ep.still_path ? `https://image.tmdb.org/t/p/w300${ep.still_path}` : (showItem.art || ""),
         kind: "still",
         action: "play",
@@ -5681,7 +5669,7 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
     }
   }
   if (sseq !== kodiRel.searchSeq) return;
-  kodiRel.browseSub = `Season ${seasonNum} • click an episode (PiP)`;
+  kodiRel.browseSub = `Season ${seasonNum} • Click to play in PiP`;
   kodiRel.browseItems = eps;
   kodiRel.browseStatus = eps.length > 0 ? "ready" : "empty";
   if (eps.length > 0) await kodiRelImages(eps.slice(0, KODI_REL_VISIBLE), kodiRel.seq);
@@ -5698,7 +5686,7 @@ async function kodiEnsureRunning(label) {
   if (kodi.alive) return true;
   kodi.switchingUntil = Date.now() + 180000;
   kodi.title = `Loading: ${label || "Kodi"}`;
-  kodi.artist = "Uruchamianie Kodi i Elementum…";
+  kodi.artist = "Starting Kodi and Elementum…";
   kodi.state = 1;
   kodi.duration = 0;
   kodiSetAnchor(0);
@@ -5916,6 +5904,7 @@ try {
     offsetX: () => kodiReadOffsetX(),
     syncSong, syncQueue, syncPlaylists, pushWnpState, getEffectivePos, kodiEffPos, kodiCall, kodiPush, pauseKodiForMusic,
     dir: path.dirname(SELF_FILE),
+    startPowerShell,
     settingsFile: process.env.YTM_SETTINGS_INC || path.join(SKIN_DIR, "@Resources", "Settings.inc"),
     stateFile: process.env.YTM_EXTRAS_STATE || "",
     historyFile: process.env.YTM_HISTORY_FILE || "",
@@ -5959,14 +5948,7 @@ function triggerBackgroundUpdateCheck() {
   if (/^off$/i.test(mode)) return;
   const updater = path.join(path.dirname(SELF_FILE), "ytm_updater.ps1");
   if (!fs.existsSync(updater)) return;
-  try {
-    const child = spawn(
-      "powershell.exe",
-      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", updater, "-Mode", mode, "-SilentCheck"],
-      { detached: true, stdio: "ignore", windowsHide: true }
-    );
-    child.unref();
-  } catch {}
+  startPowerShell("Update check", ["-File", updater, "-Mode", mode, "-SilentCheck"]);
 }
 
 if (process.env.YTM_DISABLE_AUTOUPDATE !== "1") {

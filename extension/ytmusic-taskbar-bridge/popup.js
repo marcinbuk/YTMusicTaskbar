@@ -67,7 +67,9 @@
   const siteBadge = $("siteBadge");
   const npTitle = $("npTitle");
   const npArtist = $("npArtist");
-  const siteChips = $("siteChips");
+  const npProgress = $("npProgress");
+  const npProgressFill = $("npProgressFill");
+  const siteList = $("siteList");
   const optSanitize = $("optSanitizeArtist");
   const optDesktop = $("optDesktopPlayers");
   const reconnectBtn = $("reconnectBtn");
@@ -84,12 +86,12 @@
   const verApp = $("verApp");
   const verAppState = $("verAppState");
   const verMsg = $("verMsg");
+  const verActions = $("verActions");
   const updateExtBtn = $("updateExtBtn");
   const updateAppBtn = $("updateAppBtn");
   const updHint = $("updHint");
 
   // The popup is taller than Chrome shows at once: a hint at the top leads to the update buttons
-  updHint.textContent = `${t("updateHint") || "Update available"} ↓`;
   updHint.addEventListener("click", () => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
     $("verCard").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
@@ -143,37 +145,30 @@
     await sendMsg({ event: "saveSettings", settings: next });
   }
 
-  const chipButtons = new Map();
+  const siteBoxes = new Map();
 
   function renderSettings(settings) {
     if (!settings) return;
     const disabled = new Set(Array.isArray(settings.disabledSites) ? settings.disabledSites : []);
-    if (chipButtons.size === 0) {
-      siteChips.innerHTML = "";
+    if (siteBoxes.size === 0) {
       for (const site of SITES) {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.className = "chip";
-        btn.textContent = site;
-        btn.addEventListener("click", () => {
+        const label = document.createElement("label");
+        label.className = "check";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.addEventListener("change", () => {
           if (!currentSettings) return;
           const nextDisabled = new Set(currentSettings.disabledSites || []);
-          if (nextDisabled.has(site)) nextDisabled.delete(site);
+          if (box.checked) nextDisabled.delete(site);
           else nextDisabled.add(site);
           saveUpdatedSettings({ ...currentSettings, disabledSites: Array.from(nextDisabled) });
         });
-        chipButtons.set(site, btn);
-        siteChips.appendChild(btn);
+        label.append(box, site);
+        siteBoxes.set(site, box);
+        siteList.appendChild(label);
       }
     }
-    for (const site of SITES) {
-      const btn = chipButtons.get(site);
-      if (!btn) continue;
-      const enabled = !disabled.has(site);
-      btn.classList.toggle("on", enabled);
-      btn.setAttribute("aria-pressed", enabled ? "true" : "false");
-      btn.title = enabled ? t("disableSite", [site]) || `Disable ${site}` : t("enableSite", [site]) || `Enable ${site}`;
-    }
+    for (const [site, box] of siteBoxes) box.checked = !disabled.has(site);
 
     const san = Array.isArray(settings.enabledSanitizationId) ? settings.enabledSanitizationId : [];
     optSanitize.checked = san.includes("sanitizeArtist");
@@ -197,7 +192,6 @@
 
   function setConn(dot, txt, ok, early) {
     dot.classList.toggle("ok", ok);
-    txt.classList.toggle("ok", ok);
     if (ok) txt.textContent = t("connected") || "Connected";
     else if (early) txt.textContent = t("checking") || "Checking…";
     else txt.textContent = t("unavailable") || "Not available";
@@ -224,22 +218,23 @@
     const ap = st.activePlayer;
     if (ap && ap.title) {
       const stateTxt = t(STATE_KEY[ap.state]) || "";
-      const pipTxt = st.pipActive ? " · PiP" : "";
-      const badgeTxt = `${ap.name || st.activeSite || "Browser"}${stateTxt ? " · " + stateTxt : ""}${pipTxt}`;
+      const pipTxt = st.pipActive ? " • PiP" : "";
+      const badgeTxt = `${ap.name || st.activeSite || "Browser"}${stateTxt ? " • " + stateTxt : ""}${pipTxt}`;
       siteBadge.textContent = badgeTxt;
       siteBadge.title = badgeTxt;
-      siteBadge.classList.toggle("live", ap.state === 0);
       npTitle.textContent = ap.title;
       npTitle.title = ap.title;
       const artistTxt = ap.artist || ap.name || "";
       npArtist.textContent = artistTxt;
       npArtist.title = artistTxt;
+      // Live streams have no length, so no line
+      npProgress.hidden = !(ap.duration > 0);
+      if (ap.duration > 0) npProgressFill.style.transform = `scaleX(${Math.min(1, Math.max(0, ap.position / ap.duration))})`;
     } else {
-      const idleTxt = st.activeSite || t("idle") || "Idle";
-      siteBadge.textContent = idleTxt;
-      siteBadge.title = idleTxt;
-      siteBadge.classList.remove("live");
-      npTitle.textContent = t("noMediaTitle") || "No active media tab";
+      siteBadge.textContent = st.activeSite || "";
+      siteBadge.title = st.activeSite || "";
+      npProgress.hidden = true;
+      npTitle.textContent = t("noMediaTitle") || "Nothing is playing";
       npTitle.title = "";
       npArtist.textContent = t("noMediaHint") || "Open YouTube, Spotify, Twitch, Kick or SoundCloud";
       npArtist.title = "";
@@ -330,18 +325,18 @@
     });
   }
 
-  function setVerState(el, kind, text) {
-    el.className = "ver-state" + (kind ? " " + kind : "");
+  function setVerState(el, isNew, text) {
+    el.classList.toggle("new", isNew);
     el.textContent = text || "";
   }
 
   function renderVersions() {
     if (latest?.ext && extVersion) {
       const newer = cmpVer(latest.ext, extVersion) > 0;
-      setVerState(verExtState, newer ? "new" : "ok", newer ? t("updateAvailable", [latest.ext]) : "✓ " + t("upToDate"));
+      setVerState(verExtState, newer, newer ? t("updateAvailable", [latest.ext]) : t("upToDate"));
       updateExtBtn.hidden = !newer;
     } else {
-      setVerState(verExtState, "", latestChecked && !latest ? t("cantCheck") : "");
+      setVerState(verExtState, false, latestChecked && !latest ? t("cantCheck") : "");
       updateExtBtn.hidden = true;
     }
 
@@ -349,18 +344,19 @@
       verApp.textContent = `v${appInfo.version}`;
       if (latest?.app) {
         const newer = cmpVer(latest.app, appInfo.version) > 0;
-        setVerState(verAppState, newer ? "new" : "ok", newer ? t("updateAvailable", [latest.app]) : "✓ " + t("upToDate"));
+        setVerState(verAppState, newer, newer ? t("updateAvailable", [latest.app]) : t("upToDate"));
         updateAppBtn.hidden = !newer;
       } else {
-        setVerState(verAppState, "", latestChecked ? t("cantCheck") : "");
+        setVerState(verAppState, false, latestChecked ? t("cantCheck") : "");
         updateAppBtn.hidden = true;
       }
     } else {
       verApp.textContent = "–";
-      setVerState(verAppState, "", appChecked ? t("notRunning") : "");
+      setVerState(verAppState, false, appChecked ? t("notRunning") : "");
       updateAppBtn.hidden = true;
     }
-    updHint.hidden = updateExtBtn.hidden && updateAppBtn.hidden;
+    verActions.hidden = updateExtBtn.hidden && updateAppBtn.hidden;
+    updHint.hidden = verActions.hidden;
   }
 
   async function refreshAppInfo() {

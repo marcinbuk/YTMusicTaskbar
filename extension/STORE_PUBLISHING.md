@@ -13,14 +13,14 @@ powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1
 The package is written to:
 
 ```text
-dist\YTMusicTaskbar-Bridge-v1.1.4.zip
+dist\YTMusicTaskbar-Bridge-v1.1.5.zip
 ```
 
-The version in the filename comes from `manifest.json`. GitHub Actions also builds the extension ZIP when a `v*` release tag is pushed.
+The version in the filename comes from `manifest.json`. The release workflow in GitHub Actions builds it too when it is started by hand (Actions -> Build & Release Installer -> Run workflow).
 
 ### What's new in 1.1
 
-1.1.4 is the latest 1.1 Chrome Web Store release package (adds MV3 service worker lifecycle handlers, session-state preservation across worker restarts, `window` message-source validation, a fix for repeat capability checks, and `async/await` cleanup on top of 1.1.3). Compared with 1.0.0:
+1.1.5 is the latest 1.1 Chrome Web Store release package (adds on/off switches in the popup for Pandora, Radio Addict, VK and Yandex Music, and includes 1.1.4, which adds MV3 service worker lifecycle handlers, session-state preservation across worker restarts, `window` message-source validation, a fix for repeat capability checks, and `async/await` cleanup on top of 1.1.3). Compared with 1.0.0:
 
 - The popup shows **Download** when the taskbar widget is not found, so new users get the installer in one click.
 - The popup shows whether the extension and the widget are up to date, with buttons to update either one.

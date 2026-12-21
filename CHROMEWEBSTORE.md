@@ -128,7 +128,8 @@ https://github.com/marcinbuk/YTMusicTaskbar
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.1.4 | 2026-12-21 | Added service worker lifecycle handlers (`onInstalled`, `onStartup`), session state preservation across worker restarts, `async/await` storage and messaging cleanup, `window` source verification on page bridge messages, and fixed repeat capability check. | Draft |
+| 1.1.5 | 2026-12-21 | Popup on/off switches for Pandora, Radio Addict, VK and Yandex Music, which the extension already supported. Includes the unpublished 1.1.4. | Draft |
+| 1.1.4 | 2026-12-21 | Added service worker lifecycle handlers (`onInstalled`, `onStartup`), session state preservation across worker restarts, `async/await` storage and messaging cleanup, `window` source verification on page bridge messages, and fixed repeat capability check. | Not published (in 1.1.5) |
 | 1.1.3 | 2026-12-21 | Published Chrome Web Store update with refreshed popup layout, accessibility, motion polish, and synced version detection. | Published |
 | 1.1.2 | 2026-12-20 | Published Chrome Web Store update with improved popup layout, localized UI, and connection status checks. | Published |
 | 1.1.0 | 2026-12-19 | Added popup status card, update checker, direct installer download, and feedback shortcuts. | Published |

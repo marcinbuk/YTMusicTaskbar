@@ -48,7 +48,9 @@ $bridgeFiles = @(
     "ytm_wall_tool.ps1"
 )
 
-$pluginFiles = @("TaskbarTop7.dll", "YTMKeySkip2.dll", "YTMQueue24.dll", "YTMSeek.dll", "YTMWall8.dll")
+# Plugin names come from version.json, so a renamed plugin needs no change here
+$components = (Get-Content (Join-Path $RepoRoot "version.json") -Raw | ConvertFrom-Json).components
+$pluginFiles = @($components.topPlugin, $components.keySkipPlugin, $components.queuePlugin, $components.seekPlugin, $components.wallPlugin)
 
 $pairs = @()
 foreach ($f in $skinFiles)   { $pairs += @{ Repo = "$RepoRoot\skin\$f";       Live = "$liveSkin\$f";        Label = "skin\$f" } }

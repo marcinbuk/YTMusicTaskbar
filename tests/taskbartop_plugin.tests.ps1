@@ -2,8 +2,12 @@
 $ErrorActionPreference = "Stop"
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$ttDll = Join-Path $repoRoot "plugins\TaskbarTop7.dll"
-$ksDll = Join-Path $repoRoot "plugins\YTMKeySkip2.dll"
+# The current DLL names come from version.json
+$components = (Get-Content (Join-Path $repoRoot "version.json") -Raw | ConvertFrom-Json).components
+$ttName = $components.topPlugin
+$ksName = $components.keySkipPlugin
+$ttDll = Join-Path $repoRoot "plugins\$ttName"
+$ksDll = Join-Path $repoRoot "plugins\$ksName"
 
 $pass = 0
 $fail = 0
@@ -18,14 +22,14 @@ function Assert-Eq($actual, $expected, $name) {
 }
 
 Write-Host "=== 1. Binary Rainmeter API export audit ==="
-foreach ($pair in @(@("TaskbarTop7.dll", $ttDll), @("YTMKeySkip2.dll", $ksDll))) {
+foreach ($pair in @(@($ttName, $ttDll), @($ksName, $ksDll))) {
   $bytes = [System.IO.File]::ReadAllBytes($pair[1])
   $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
   Assert-Eq ($ascii.Contains("RmReadFormula")) $true "$($pair[0]) resolves RmReadFormula"
   Assert-Eq ($ascii.Contains("RmReadDouble"))  $false "$($pair[0]) does not resolve non-existent RmReadDouble"
 }
 
-Write-Host "=== 2. TaskbarTop7 exported unit tests ==="
+Write-Host "=== 2. $ttName exported unit tests ==="
 $cs = @"
 using System;
 using System.Runtime.InteropServices;
@@ -96,5 +100,5 @@ Assert-Eq $st 3 "Layout avail=85 -> Stage 3"
 Assert-Eq $st 4 "Layout avail=60 -> Stage 4"
 
 Write-Host ""
-Write-Host "TaskbarTop7 tests: $pass passed, $fail failed" -ForegroundColor $(if ($fail -eq 0) { "Green" } else { "Red" })
+Write-Host "$ttName tests: $pass passed, $fail failed" -ForegroundColor $(if ($fail -eq 0) { "Green" } else { "Red" })
 if ($fail -gt 0) { exit 1 }

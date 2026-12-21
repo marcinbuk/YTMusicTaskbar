@@ -13,6 +13,7 @@
   // Right after opening, a missing connection may only be reconnecting
   const GRACE_MS = 1800;
 
+  // Every site in the manifest's content_scripts, named as content.js names it (tests/extension_sites.test.mjs checks this)
   const SITES = [
     "YouTube",
     "YouTube Music",
@@ -25,6 +26,10 @@
     "Deezer",
     "Tidal",
     "Bandcamp",
+    "Pandora",
+    "Radio Addict",
+    "VK",
+    "Yandex Music",
   ];
 
   const STATE_KEY = { 0: "statePlaying", 1: "statePaused", 2: "stateStopped" };

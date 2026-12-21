@@ -808,7 +808,7 @@
 
   // =========================================================================
   // YTMusicTaskbar Queue, Playlists, Liked Tracks & Picture-in-Picture Bridge
-  // Local WebSocket server on ws://127.0.0.1:8975 (hosted by YTMQueue23.dll)
+  // Local WebSocket server on ws://127.0.0.1:8975 (hosted by the widget's YTMQueue plugin)
   // =========================================================================
   let qw = null;
   let qTimer = null;

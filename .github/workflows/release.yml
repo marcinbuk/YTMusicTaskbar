@@ -1,15 +1,19 @@
 name: Build & Release Installer
 
+# Manual only: Actions -> "Build & Release Installer" -> Run workflow. Pushing a tag starts nothing.
+# Releases are normally built on a local machine with installer/build_installer.ps1.
 on:
-  push:
-    tags:
-      - "v*"
   workflow_dispatch:
     inputs:
       version:
-        description: "Installer version (e.g. 2.1.0)"
+        description: "Installer version (e.g. 2.4.2); a run started from a v* tag uses the tag's version"
         required: true
-        default: "2.1.0"
+        default: "2.4.2"
+      publish:
+        description: "Publish a GitHub Release (tag v<version>) with the built files"
+        type: boolean
+        required: false
+        default: false
       ext_store_url:
         description: "Chrome Web Store listing for YTMusicTaskbar Bridge"
         required: false
@@ -52,12 +56,9 @@ jobs:
         id: ver
         shell: pwsh
         run: |
-          if ("${{ github.event_name }}" -eq "push" -and "${{ github.ref_name }}" -match "^v(.+)$") {
-            $v = $Matches[1]
-          } else {
-            $v = "${{ github.event.inputs.version }}"
-          }
-          if (-not $v) { $v = "2.1.0" }
+          $v = "${{ github.event.inputs.version }}"
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -match "^v(.+)$") { $v = $Matches[1] }
+          if (-not $v) { throw "No version given" }
           "version=$v" >> $env:GITHUB_OUTPUT
           Write-Host "Building version: $v"
 
@@ -95,10 +96,12 @@ jobs:
           $src = "docs/releases/v${{ steps.ver.outputs.version }}.md"
           if (Test-Path $src) { Copy-Item $src release-notes.md } else { Set-Content release-notes.md "" }
 
-      - name: Publish GitHub Release (on tag push)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release (when "publish" is ticked)
+        if: inputs.publish
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
           body_path: release-notes.md
           generate_release_notes: true
           files: |

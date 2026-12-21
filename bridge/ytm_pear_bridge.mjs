@@ -1,5 +1,5 @@
 // Background bridge connecting YouTube Music Desktop (Pear Desktop) to the Rainmeter taskbar widget
-// Serves WebNowPlaying (port 8974, rev 3) and YTMQueue23 (port 8976: queue, playlists, controls, covers)
+// Serves WebNowPlaying (port 8974, rev 3) and the YTMQueue plugin (port 8976: queue, playlists, controls, covers)
 // Kodi (JSON-RPC 127.0.0.1:9090) appears as a secondary player; music and Kodi auto-pause each other.
 import net from "node:net";
 import http from "node:http";
@@ -281,7 +281,7 @@ function readAppVersion() {
       }
     } catch {}
   }
-  return "2.4.1";
+  return "2.4.2";
 }
 const APP_VERSION = readAppVersion();
 
@@ -295,6 +295,7 @@ const pearHealth = {
   stale: { queue: false, playlists: false, liked: false, likeState: false },
   lastStaleNoteAt: 0,
 };
+let lastWakeMs = 0; // when the PC last woke up from sleep (section 16)
 
 function anyPearStale() {
   const s = pearHealth.stale;
@@ -316,7 +317,9 @@ function markPearStale(kind, reason = "") {
   pearHealth.lastError = String(reason || "connection error").slice(0, 140);
   pearHealth.lastErrorPath = kind;
   const now = Date.now();
-  if (!wasStale || now - pearHealth.lastStaleNoteAt > 15000) {
+  // Requests that the sleep cut off fail right after waking up: no "reconnecting" note for those
+  const justWoke = now - lastWakeMs < 20000;
+  if (!justWoke && (!wasStale || now - pearHealth.lastStaleNoteAt > 15000)) {
     pearHealth.lastStaleNoteAt = now;
     sendQueueNote("Cached data — reconnecting to YouTube Music…", 4500);
   }
@@ -709,7 +712,7 @@ async function handleWnpEvent(raw) {
   }
 }
 
-// --- 6. YTMQueue15 (8976) connection: Full Queue + Liked Songs + Playlists + on-demand cover streaming ---
+// --- 6. YTMQueue plugin (8976) connection: Full Queue + Liked Songs + Playlists + on-demand cover streaming ---
 const MAX_QUEUE_ITEMS = 5000;
 const cmdCooldowns = new Map();
 function cmdDebounced(key, windowMs) {
@@ -746,6 +749,10 @@ let qExpActiveKey = "";
 let qExpRunning = false;
 let qExpDoneKey = "";
 let qExpDelayTimer = null;
+// While expand-queue runs, YouTube Music's hidden window is busy: other requests only time out and slow it down.
+// They wait instead: queue and like-state refreshes run between expand steps, the heavy liked/playlist loads after it.
+const qExpWait = { queue: false, likeState: false, liked: 0, playlists: 0 }; // liked/playlists: 1 = normal, 2 = forced
+let qExpAfterLoad = false; // an expand was due while the liked/playlist load was still running
 let plLastMsg = "";
 let plLastItems = [];
 let plInFlight = false;
@@ -1098,8 +1105,14 @@ function startExpandQueue(expKey) {
         finalTotal = Number(d.total || finalTotal);
         if (typeof d.domCount === "number") lastDomCount = d.domCount;
         lastReason = String(d.reason || "");
-        if (d.added > 0) {
-          await syncQueue(true);
+        // Between steps the window is free: refresh the queue (new songs, or a refresh someone asked for meanwhile)
+        if (d.added > 0 || qExpWait.queue) {
+          qExpWait.queue = false;
+          await syncQueue(true, true);
+        }
+        if (qExpWait.likeState) {
+          qExpWait.likeState = false;
+          await syncLikeState(true);
         }
         if (d.done) {
           if (lastReason !== "playlist-changed" && !lastReason.startsWith("fetch-error:")) {
@@ -1112,22 +1125,55 @@ function startExpandQueue(expKey) {
       logLine(`queue expand finished (${expKey}): +${totalAdded} -> ${finalTotal} items (dom=${lastDomCount}, ${lastReason || "ok"})`);
       if (totalAdded > 0 && state.shuffle) {
         await sleep(600);
-        if (state.pearAlive) await syncQueue(true);
+        if (state.pearAlive) await syncQueue(true, true);
       }
     } catch (e) {
       logLine(`queue expand error: ${e?.message || e}`);
     } finally {
       qExpRunning = false;
       qExpActiveKey = "";
-      if ((lastReason === "playlist-changed" || lastReason.startsWith("http-")) && state.pearAlive && qExpDoneKey !== expKey) {
+      const retry = (lastReason === "playlist-changed" || lastReason.startsWith("http-")) && state.pearAlive && qExpDoneKey !== expKey;
+      if (retry) {
         setTimeout(() => { if (state.pearAlive) syncQueue(); }, lastReason === "playlist-changed" ? 250 : 3000);
       }
+      runExpandWaiters(!retry);
     }
   })();
 }
 
-async function syncQueue(forceSend = false) {
+function clearExpandWaiters() {
+  qExpWait.queue = false;
+  qExpWait.likeState = false;
+  qExpWait.liked = 0;
+  qExpWait.playlists = 0;
+  qExpAfterLoad = false;
+}
+
+// Runs what waited for the expand-queue run that just ended
+function runExpandWaiters(syncQueueNow) {
+  const w = { ...qExpWait };
+  clearExpandWaiters();
   if (!state.pearAlive) return;
+  if (w.queue && syncQueueNow) setTimeout(() => { if (state.pearAlive) syncQueue(true); }, 300);
+  if (w.likeState) syncLikeState();
+  if (w.liked) setTimeout(() => { if (state.pearAlive) syncLikedSongs(w.liked === 2); }, 500);
+  if (w.playlists) setTimeout(() => { if (state.pearAlive) syncPlaylists(w.playlists === 2); }, 500);
+}
+
+// An expand that was due while the liked/playlist load ran starts once both are done
+function resumeExpandAfterLoad() {
+  if (!qExpAfterLoad || likedInFlight || plInFlight) return;
+  qExpAfterLoad = false;
+  setTimeout(() => { if (state.pearAlive) syncQueue(); }, 300);
+}
+
+async function syncQueue(forceSend = false, fromExpand = false) {
+  if (!state.pearAlive) return;
+  // The expand run refreshes the queue between its own steps; a request now would only compete with it
+  if (qExpRunning && !fromExpand) {
+    qExpWait.queue = true;
+    return;
+  }
   const items = [];
   let canExpand = false;
   let expKey = "";
@@ -1215,6 +1261,9 @@ async function syncQueue(forceSend = false) {
           if (state.pearAlive) syncQueue();
         }, 1500);
       }
+    } else if (likedInFlight || plInFlight) {
+      // Both at once kept YouTube Music busy until expand-queue timed out (25 s): expand right after the load
+      qExpAfterLoad = true;
     } else {
       startExpandQueue(expKey);
     }
@@ -1236,6 +1285,10 @@ function sendPlaylistsFrame() {
 async function syncPlaylists(force = false) {
   if (!state.pearAlive || plInFlight) return;
   if (!force && plLastItems.length > 0 && Date.now() - plLastFetchMs < 30000) return;
+  if (qExpRunning) {
+    qExpWait.playlists = Math.max(qExpWait.playlists, force ? 2 : 1);
+    return;
+  }
   plInFlight = true;
   try {
     const res = await pearFetchRetry("/api/v1/playlists", "GET", null, 20000, 2, 600);
@@ -1266,6 +1319,7 @@ async function syncPlaylists(force = false) {
     sendPlaylistsFrame();
   } finally {
     plInFlight = false;
+    resumeExpandAfterLoad();
   }
 }
 
@@ -1285,6 +1339,11 @@ async function syncLikedSongs(force = false) {
   if (!state.pearAlive || likedInFlight) return;
   if (!force && likedLastItems.length > 0 && Date.now() - likedLastFetchMs < 300000) {
     sendLikedFrame(likedViewOffset >= 0 ? likedViewOffset : 0);
+    return;
+  }
+  if (qExpRunning) {
+    qExpWait.liked = Math.max(qExpWait.liked, force ? 2 : 1);
+    if (likedLastItems.length > 0) sendLikedFrame(likedViewOffset >= 0 ? likedViewOffset : 0);
     return;
   }
   likedInFlight = true;
@@ -1323,6 +1382,7 @@ async function syncLikedSongs(force = false) {
     }
   } finally {
     likedInFlight = false;
+    resumeExpandAfterLoad();
   }
 }
 
@@ -1411,8 +1471,12 @@ async function syncSong() {
   if (res.ok && res.data) applySongObj(res.data);
 }
 
-async function syncLikeState() {
+async function syncLikeState(fromExpand = false) {
   if (!state.pearAlive) return;
+  if (qExpRunning && !fromExpand) {
+    qExpWait.likeState = true;
+    return;
+  }
   const res = await pearFetchRetry("/api/v1/like-state", "GET", null, 4500, 1, 400);
   if (!res.ok || !res.data) {
     markPearStale("likeState", res.error || `HTTP ${res.status}`);
@@ -1963,6 +2027,7 @@ function onPearUp() {
   qExpDoneKey = "";
   qExpActiveKey = "";
   qExpRunning = false;
+  clearExpandWaiters();
   if (qExpDelayTimer) { clearTimeout(qExpDelayTimer); qExpDelayTimer = null; }
   resetShuffleBookkeeping();
   logLine("connected to YouTube Music (Pear Desktop)");
@@ -1999,7 +2064,8 @@ function onPearUp() {
   });
   if (!likePollTimer) {
     likePollTimer = setInterval(() => {
-      if (state.pearAlive && state.title) syncLikeState();
+      // Not while the queue expands: a track change during it still refreshes the like state between expand steps
+      if (state.pearAlive && state.title && !qExpRunning) syncLikeState();
     }, 15000);
   }
   if (!posTickTimer) {
@@ -2040,6 +2106,7 @@ function onPearDown() {
   qExpDoneKey = "";
   qExpActiveKey = "";
   qExpRunning = false;
+  clearExpandWaiters();
   likedInFlight = false;
   likedViewOffset = -1;
   if (qExpDelayTimer) { clearTimeout(qExpDelayTimer); qExpDelayTimer = null; }
@@ -2430,6 +2497,8 @@ function bridgeStatus() {
       hasNext: Boolean(kodiRel.isSeries && kodiRel.epItems.length > 0),
       historyCount: kodiHistory.length,
     },
+    queue: { items: qLastItems.length, expanding: qExpRunning, waiting: { ...qExpWait }, expandAfterLoad: qExpAfterLoad },
+    lastWakeAt: lastWakeMs,
     widget: { connected: Boolean(wnpWs && wnpWs.open && wnpReady) },
     extras: extras ? extras.status() : "not loaded",
   };
@@ -2870,6 +2939,10 @@ function kodiOnNotification(method, data) {
     case "System.OnRestart":
     case "System.OnSleep":
       kodiClearPlayer("Kodi is closing");
+      break;
+    case "System.OnWake":
+      // OnSleep cleared the player and the poll only follows a known player: ask Kodi again
+      kodiScheduleRefresh(false, 1500);
       break;
     default:
       break;
@@ -5900,5 +5973,65 @@ if (process.env.YTM_DISABLE_AUTOUPDATE !== "1") {
   setTimeout(triggerBackgroundUpdateCheck, 60000).unref();
   setInterval(triggerBackgroundUpdateCheck, 12 * 3600 * 1000).unref();
 }
+
+// --- 16. Waking up from sleep ---
+// Windows stops every timer while the PC sleeps, so a tick that comes far too late means it just woke up.
+// The playback position must not count the sleep as listening time, and YouTube Music and Kodi are asked for
+// their real state once they are back (Kodi cleared its player when it went to sleep).
+const WAKE_TICK_MS = 2000;
+const WAKE_GAP_MS = Math.max(3000, parseInt(process.env.YTM_WAKE_GAP_MS || "", 10) || 30000);
+let wakeLastTick = Date.now();
+let wakeResyncTimer = null;
+
+function onSystemWake(sleptMs) {
+  lastWakeMs = Date.now();
+  logLine(`woke up after ${Math.round(sleptMs / 1000)}s of sleep - resyncing`);
+  if (state.posAnchorTime) state.posAnchorTime += sleptMs;
+  if (kodi.posAnchorTime) kodi.posAnchorTime += sleptMs;
+  pushWnpState();
+  kodiPush();
+  if (wakeResyncTimer) clearTimeout(wakeResyncTimer);
+  // Give the network and the apps a moment to come back before asking them
+  wakeResyncTimer = setTimeout(() => {
+    wakeResyncTimer = null;
+    resyncAfterWake().catch((err) => logLine(`wake resync error: ${err?.message || err}`));
+  }, 2500);
+}
+
+async function resyncAfterWake() {
+  if (state.pearAlive) {
+    const res = await pearFetch("/api/v1/song", "GET", null, 6000);
+    if (res.ok) {
+      if (res.data) applySongObj(res.data);
+      syncVolume();
+      syncLikeState();
+      syncQueue(true);
+    } else if (res.status === 0 && /ECONNREFUSED/i.test(res.error || "")) {
+      // YouTube Music closed while the PC slept, but its socket never reported it: start over
+      logLine("YouTube Music did not answer after waking up - reconnecting");
+      dropPearConnection();
+    }
+    if (!wnpWs || wnpWs.closed) { wnpWs = null; connectWnp(); }
+    if (!qWs || qWs.closed) { qWs = null; connectQueue(); }
+  }
+  if (kodi.alive) kodiScheduleRefresh(false, 0);
+}
+
+function dropPearConnection() {
+  const ws = pearWs;
+  if (!ws) return;
+  pearWs = null;
+  ws.onclose = null;
+  ws.close();
+  onPearDown();
+  setTimeout(connectPearWs, 2000);
+}
+
+setInterval(() => {
+  const now = Date.now();
+  const gap = now - wakeLastTick;
+  wakeLastTick = now;
+  if (gap > WAKE_GAP_MS) onSystemWake(gap - WAKE_TICK_MS);
+}, WAKE_TICK_MS).unref();
 
 connectPearWs();

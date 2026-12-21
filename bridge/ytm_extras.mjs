@@ -1,4 +1,4 @@
-// Extras for ytm_pear_bridge.mjs (popup = Queue\Queue.ini, plugin = YTMQueue23.dll):
+// Extras for ytm_pear_bridge.mjs (popup = Queue\Queue.ini, plugin = YTMQueue*.dll, named in version.json):
 //   1. song/artist search in the popup          4. music comes back after a film or stream stops
 //   2. recently played                          5. quieter music while a full-screen game is in front
 //   3. adding the playing song to a playlist    6. sleep timer (music, Kodi, browser)

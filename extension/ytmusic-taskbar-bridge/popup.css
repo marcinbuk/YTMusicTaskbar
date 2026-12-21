@@ -7,15 +7,18 @@
   --border-hover: rgba(255, 255, 255, 0.16);
   --text: #f3f4f6;
   --muted: #9aa0ae;
-  --accent: #ff1c48;
-  --accent-hover: #ff335a;
+  --accent: #d4113a;
+  --accent-hover: #b80d31;
+  --accent-focus: #ff5c7c;
   --ok: #22c55e;
+  --ok-text: #22c55e;
   --warn: #f59e0b;
+  --warn-text: #f59e0b;
   --chip-bg: rgba(255, 255, 255, 0.06);
   --chip-bg-hover: rgba(255, 255, 255, 0.11);
-  --chip-on: rgba(255, 28, 72, 0.22);
-  --chip-on-hover: rgba(255, 28, 72, 0.3);
-  --chip-on-border: rgba(255, 28, 72, 0.55);
+  --chip-on: rgba(212, 17, 58, 0.24);
+  --chip-on-hover: rgba(212, 17, 58, 0.34);
+  --chip-on-border: rgba(255, 92, 124, 0.5);
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
@@ -27,13 +30,17 @@
     --border: rgba(0, 0, 0, 0.09);
     --border-hover: rgba(0, 0, 0, 0.18);
     --text: #14151a;
-    --muted: #5c6270;
-    --accent-hover: #e61740;
+    --muted: #555b69;
+    --accent: #d4113a;
+    --accent-hover: #b00c2f;
+    --accent-focus: #d4113a;
+    --ok-text: #15803d;
+    --warn-text: #b45309;
     --chip-bg: rgba(0, 0, 0, 0.045);
     --chip-bg-hover: rgba(0, 0, 0, 0.085);
-    --chip-on: rgba(255, 28, 72, 0.12);
-    --chip-on-hover: rgba(255, 28, 72, 0.18);
-    --chip-on-border: rgba(255, 28, 72, 0.45);
+    --chip-on: rgba(212, 17, 58, 0.11);
+    --chip-on-hover: rgba(212, 17, 58, 0.18);
+    --chip-on-border: rgba(212, 17, 58, 0.42);
   }
 }
 
@@ -46,17 +53,25 @@
 }
 
 html {
+  scrollbar-color: var(--border-hover) transparent;
+  scrollbar-width: thin;
   -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: rgba(212, 17, 58, 0.32);
+  color: #ffffff;
 }
 
 body {
   margin: 0;
   padding: 12px;
-  width: 344px;
+  width: 356px;
   font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--text);
   background: var(--bg);
+  caret-color: var(--accent-focus);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -68,7 +83,7 @@ a {
 button:focus-visible,
 a:focus-visible,
 input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-focus);
   outline-offset: 2px;
 }
 
@@ -99,7 +114,7 @@ input:focus-visible {
 }
 
 .title {
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: -0.015em;
   line-height: 1.2;
@@ -112,7 +127,7 @@ input:focus-visible {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -122,8 +137,8 @@ input:focus-visible {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 7px;
-  padding: 5px 9px;
-  font-size: 11.5px;
+  padding: 5px 10px;
+  font-size: 12px;
   font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
@@ -159,10 +174,10 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.045em;
   color: var(--muted);
   margin-bottom: 6px;
 }
@@ -185,7 +200,6 @@ input:focus-visible {
 
 .dot.ok {
   background: var(--ok);
-  box-shadow: 0 0 6px rgba(34, 197, 94, 0.55);
 }
 
 .status-name {
@@ -194,7 +208,7 @@ input:focus-visible {
 }
 
 .status-val {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
@@ -203,7 +217,7 @@ input:focus-visible {
 }
 
 .status-val.ok {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .muted {
@@ -213,7 +227,7 @@ input:focus-visible {
 
 /* Reserve transparent 1px border so toggling .live causes zero layout shift */
 .pill {
-  font-size: 10.5px;
+  font-size: 11px;
   font-weight: 600;
   text-transform: none;
   letter-spacing: 0;
@@ -245,7 +259,7 @@ input:focus-visible {
 }
 
 .np-artist {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--muted);
   white-space: nowrap;
@@ -261,7 +275,7 @@ input:focus-visible {
 }
 
 .chip {
-  font-size: 11.5px;
+  font-size: 12px;
   padding: 4px 8px;
   border-radius: 7px;
   border: 1px solid var(--border);
@@ -315,7 +329,7 @@ input:focus-visible {
   padding: 0;
   border: 0;
   background: none;
-  color: var(--warn);
+  color: var(--warn-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -390,15 +404,15 @@ input:focus-visible {
 
 .setup-actions a {
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
   text-underline-offset: 2px;
 }
 
 .setup-msg {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.4;
   margin: 2px 0 6px;
-  color: var(--ok);
+  color: var(--ok-text);
   transition: opacity 160ms var(--ease-out);
 }
 
@@ -409,7 +423,8 @@ input:focus-visible {
 }
 
 .setup-note {
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--muted);
 }
 
@@ -433,9 +448,9 @@ input:focus-visible {
 }
 
 .ver-state {
-  min-width: 92px;
+  min-width: 96px;
   text-align: right;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -445,11 +460,11 @@ input:focus-visible {
 }
 
 .ver-state.ok {
-  color: var(--ok);
+  color: var(--ok-text);
 }
 
 .ver-state.new {
-  color: var(--warn);
+  color: var(--warn-text);
 }
 
 .ver-actions {
@@ -473,13 +488,13 @@ input:focus-visible {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 7px 4px;
+  gap: 5px;
+  padding: 8px 6px;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: var(--chip-bg);
   color: var(--text);
-  font-size: 11.5px;
+  font-size: 12px;
   text-align: center;
   cursor: pointer;
   user-select: none;
@@ -495,14 +510,23 @@ input:focus-visible {
 }
 
 .fb-ico {
-  font-size: 15px;
-  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  transition: color 150ms ease;
+}
+
+.fb-ico svg {
+  width: 16px;
+  height: 16px;
+  display: block;
 }
 
 .fb-note {
   margin-top: 7px;
-  font-size: 10.5px;
-  line-height: 1.4;
+  font-size: 12px;
+  line-height: 1.45;
   color: var(--muted);
 }
 
@@ -511,7 +535,7 @@ input:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 11.5px;
   color: var(--muted);
   padding-top: 2px;
 }
@@ -547,6 +571,9 @@ input:focus-visible {
   .fb-btn:hover {
     border-color: var(--chip-on-border);
     background: var(--chip-on);
+  }
+  .fb-btn:hover .fb-ico {
+    color: var(--text);
   }
   .ftr a:hover {
     color: var(--text);

@@ -48,7 +48,7 @@ $bridgeFiles = @(
     "ytm_wall_tool.ps1"
 )
 
-$pluginFiles = @("TaskbarTop7.dll", "YTMKeySkip2.dll", "YTMQueue23.dll", "YTMSeek.dll", "YTMWall8.dll")
+$pluginFiles = @("TaskbarTop7.dll", "YTMKeySkip2.dll", "YTMQueue24.dll", "YTMSeek.dll", "YTMWall8.dll")
 
 $pairs = @()
 foreach ($f in $skinFiles)   { $pairs += @{ Repo = "$RepoRoot\skin\$f";       Live = "$liveSkin\$f";        Label = "skin\$f" } }
@@ -59,9 +59,17 @@ $pairs += @{ Repo = "$RepoRoot\version.json"; Live = "$liveRm\version.json"; Lab
 $diffs = 0
 foreach ($p in $pairs) {
     if ($Mode -eq "DeployToLive") {
-        $dir = Split-Path -Parent $p.Live
-        New-Item -ItemType Directory -Force -Path $dir | Out-Null
-        Copy-Item -Path $p.Repo -Destination $p.Live -Force
+        $needCopy = $true
+        if (Test-Path $p.Live) {
+            if ((Get-FileHash $p.Repo -Algorithm SHA256).Hash -eq (Get-FileHash $p.Live -Algorithm SHA256).Hash) {
+                $needCopy = $false
+            }
+        }
+        if ($needCopy) {
+            $dir = Split-Path -Parent $p.Live
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Copy-Item -Path $p.Repo -Destination $p.Live -Force
+        }
     } elseif ($Mode -eq "PullFromLive") {
         if (Test-Path $p.Live) {
             Copy-Item -Path $p.Live -Destination $p.Repo -Force

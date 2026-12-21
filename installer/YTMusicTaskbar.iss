@@ -118,6 +118,7 @@ Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMWall7.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\TaskbarTop6.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMKeySkip.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue22.dll"
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue23.dll"
 
 [UninstallDelete]
 ; Song lyrics the bridge saved while you listened

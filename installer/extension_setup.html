@@ -2,41 +2,157 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="dark light" />
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#111216" />
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f5f7" />
   <title>YTMusicTaskbar Bridge — Browser extension</title>
   <style>
-    :root { color-scheme: dark light; font-family: "Segoe UI", system-ui, sans-serif; }
-    body {
-      min-height: 100vh; margin: 0; padding: 24px; box-sizing: border-box;
-      display: grid; place-items: center; background: #111216; color: #f3f4f6;
+    :root {
+      color-scheme: dark light;
+      --bg: #111216;
+      --card: #1a1c23;
+      --ring: 0 0 0 1px rgba(255, 255, 255, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 24px 60px rgba(0, 0, 0, 0.45);
+      --text: #f3f4f6;
+      --muted: #a6acb9;
+      --accent: #ff1c48;
+      --accent-hover: #ff335a;
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
     }
-    main {
-      width: min(100%, 520px); padding: 32px; box-sizing: border-box;
-      text-align: center; background: #1b1d24; border: 1px solid #343640;
-      border-radius: 18px;
-    }
-    img { width: 64px; height: 64px; border-radius: 14px; }
-    h1 { margin: 18px 0 8px; font-size: 24px; }
-    p { margin: 0; color: #b6bac5; line-height: 1.6; }
-    a {
-      display: inline-block; margin-top: 24px; padding: 12px 20px;
-      border-radius: 9px; background: #ff1c48; color: #fff;
-      font-weight: 700; text-decoration: none;
-    }
-    a:hover { background: #e81740; }
+
     @media (prefers-color-scheme: light) {
-      body { background: #f4f5f7; color: #15171d; }
-      main { background: #fff; border-color: #e1e3e8; }
-      p { color: #586070; }
+      :root {
+        --bg: #f4f5f7;
+        --card: #ffffff;
+        --ring: 0 0 0 1px rgba(0, 0, 0, 0.07), 0 16px 40px rgba(0, 0, 0, 0.08);
+        --text: #15171d;
+        --muted: #586070;
+        --accent-hover: #e61740;
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    html {
+      -webkit-tap-highlight-color: transparent;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      min-height: 100vh;
+      min-height: 100svh;
+      margin: 0;
+      padding:
+        calc(24px + env(safe-area-inset-top, 0px))
+        24px
+        calc(24px + env(safe-area-inset-bottom, 0px));
+      display: grid;
+      place-items: center;
+      background: var(--bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    main {
+      width: min(100%, 480px);
+      padding: 34px 30px;
+      text-align: center;
+      background: var(--card);
+      box-shadow: var(--ring);
+      border-radius: 18px;
+      transition: opacity 280ms var(--ease-out), transform 280ms var(--ease-out);
+    }
+
+    @starting-style {
+      main {
+        opacity: 0;
+        transform: translateY(8px) scale(0.98);
+      }
+    }
+
+    img {
+      width: 64px;
+      height: 64px;
+      border-radius: 14px;
+      display: block;
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 18px 0 8px;
+      font-size: 24px;
+      font-optical-sizing: auto;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      text-wrap: balance;
+    }
+
+    p {
+      margin: 0 auto;
+      max-width: 44ch;
+      color: var(--muted);
+      line-height: 1.55;
+      text-wrap: pretty;
+    }
+
+    a {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 24px;
+      padding: 12px 22px;
+      border-radius: 10px;
+      background: var(--accent);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 22px rgba(255, 28, 72, 0.3);
+      color: #fff;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      text-decoration: none;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+      transition: transform 160ms var(--ease-out), background-color 160ms ease;
+    }
+
+    a:active {
+      transform: scale(0.97);
+    }
+
+    a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+      a:hover {
+        background: var(--accent-hover);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 10px 26px rgba(255, 28, 72, 0.4);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      main, a {
+        transition: opacity 160ms ease, background-color 160ms ease;
+      }
+      a:active {
+        transform: none;
+      }
+      @starting-style {
+        main {
+          opacity: 0;
+          transform: none;
+        }
+      }
     }
   </style>
 </head>
 <body>
   <main>
-    <img src="extension/icons/icon-128.png" alt="YTMusicTaskbar Bridge" />
+    <img src="extension/icons/icon-128.png" width="64" height="64" alt="YTMusicTaskbar Bridge" />
     <h1>Install YTMusicTaskbar Bridge</h1>
     <p>Add the extension from the Chrome Web Store to control supported browser media from your taskbar.</p>
-    <a href="https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak" target="_blank" rel="noopener">Get the extension</a>
+    <a href="https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak" target="_blank" rel="noopener noreferrer">Get the extension</a>
   </main>
 </body>
 </html>

@@ -85,7 +85,10 @@
 
   // The popup is taller than Chrome shows at once: a hint at the top leads to the update buttons
   updHint.textContent = `${t("updateHint") || "Update available"} ↓`;
-  updHint.addEventListener("click", () => $("verCard").scrollIntoView({ behavior: "smooth", block: "start" }));
+  updHint.addEventListener("click", () => {
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    $("verCard").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+  });
 
   let extVersion = "";
   try {
@@ -134,28 +137,40 @@
 
   async function saveUpdatedSettings(next) {
     currentSettings = next;
-    await sendMsg({ event: "saveSettings", settings: next });
     renderSettings(next);
+    await sendMsg({ event: "saveSettings", settings: next });
   }
+
+  const chipButtons = new Map();
 
   function renderSettings(settings) {
     if (!settings) return;
     const disabled = new Set(Array.isArray(settings.disabledSites) ? settings.disabledSites : []);
-    siteChips.innerHTML = "";
+    if (chipButtons.size === 0) {
+      siteChips.innerHTML = "";
+      for (const site of SITES) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip";
+        btn.textContent = site;
+        btn.addEventListener("click", () => {
+          if (!currentSettings) return;
+          const nextDisabled = new Set(currentSettings.disabledSites || []);
+          if (nextDisabled.has(site)) nextDisabled.delete(site);
+          else nextDisabled.add(site);
+          saveUpdatedSettings({ ...currentSettings, disabledSites: Array.from(nextDisabled) });
+        });
+        chipButtons.set(site, btn);
+        siteChips.appendChild(btn);
+      }
+    }
     for (const site of SITES) {
-      const btn = document.createElement("button");
-      btn.type = "button";
+      const btn = chipButtons.get(site);
+      if (!btn) continue;
       const enabled = !disabled.has(site);
-      btn.className = "chip" + (enabled ? " on" : "");
-      btn.textContent = site;
+      btn.classList.toggle("on", enabled);
+      btn.setAttribute("aria-pressed", enabled ? "true" : "false");
       btn.title = enabled ? t("disableSite", [site]) || `Disable ${site}` : t("enableSite", [site]) || `Enable ${site}`;
-      btn.addEventListener("click", () => {
-        const nextDisabled = new Set(currentSettings.disabledSites || []);
-        if (nextDisabled.has(site)) nextDisabled.delete(site);
-        else nextDisabled.add(site);
-        saveUpdatedSettings({ ...currentSettings, disabledSites: Array.from(nextDisabled) });
-      });
-      siteChips.appendChild(btn);
     }
 
     const san = Array.isArray(settings.enabledSanitizationId) ? settings.enabledSanitizationId : [];
@@ -208,15 +223,24 @@
     if (ap && ap.title) {
       const stateTxt = t(STATE_KEY[ap.state]) || "";
       const pipTxt = st.pipActive ? " · PiP" : "";
-      siteBadge.textContent = `${ap.name || st.activeSite || "Browser"}${stateTxt ? " · " + stateTxt : ""}${pipTxt}`;
+      const badgeTxt = `${ap.name || st.activeSite || "Browser"}${stateTxt ? " · " + stateTxt : ""}${pipTxt}`;
+      siteBadge.textContent = badgeTxt;
+      siteBadge.title = badgeTxt;
       siteBadge.classList.toggle("live", ap.state === 0);
       npTitle.textContent = ap.title;
-      npArtist.textContent = ap.artist || ap.name || "";
+      npTitle.title = ap.title;
+      const artistTxt = ap.artist || ap.name || "";
+      npArtist.textContent = artistTxt;
+      npArtist.title = artistTxt;
     } else {
-      siteBadge.textContent = st.activeSite || t("idle") || "Idle";
+      const idleTxt = st.activeSite || t("idle") || "Idle";
+      siteBadge.textContent = idleTxt;
+      siteBadge.title = idleTxt;
       siteBadge.classList.remove("live");
       npTitle.textContent = t("noMediaTitle") || "No active media tab";
+      npTitle.title = "";
       npArtist.textContent = t("noMediaHint") || "Open YouTube, Spotify, Twitch, Kick or SoundCloud";
+      npArtist.title = "";
     }
 
     if (!currentSettings && st.settings) {

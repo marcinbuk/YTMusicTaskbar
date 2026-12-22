@@ -16,6 +16,7 @@
     <button id="reconnectBtn" class="btn" type="button" data-i18n="reconnect" data-i18n-title="reconnectTitle" title="Reconnect to the taskbar widget on this PC">Reconnect</button>
   </header>
 
+  <main>
   <!-- Shown when neither local connection works: the desktop app is missing or not running -->
   <section class="setup" id="setupCard" hidden>
     <h2 id="setupTitle" data-i18n="setupTitle">Taskbar widget not found</h2>
@@ -24,19 +25,19 @@
       <button id="downloadBtn" class="btn main" type="button" data-i18n="download">Download installer</button>
       <a href="https://github.com/marcinbuk/YTMusicTaskbar#get-started" target="_blank" rel="noopener noreferrer" data-i18n="howToInstall">How to install</a>
     </div>
-    <p class="msg" id="setupMsg" hidden></p>
+    <p class="msg" id="setupMsg" role="status" aria-live="polite" hidden></p>
     <p id="setupNote" data-i18n="setupNote">Already installed? Start Rainmeter, then press Reconnect.</p>
   </section>
 
   <section>
     <h2 data-i18n="localConnection">Connection to this PC</h2>
     <div class="row" title="127.0.0.1:8974">
-      <span class="dot" id="dotWnp"></span>
+      <span class="dot" id="dotWnp" aria-hidden="true"></span>
       <span class="name" data-i18n="statusWidget">Taskbar widget</span>
       <span class="value" id="txtWnp" data-i18n="checking">Checking…</span>
     </div>
     <div class="row" title="127.0.0.1:8975">
-      <span class="dot" id="dotQueue"></span>
+      <span class="dot" id="dotQueue" aria-hidden="true"></span>
       <span class="name" data-i18n="statusQueue">Queue, playlists &amp; PiP</span>
       <span class="value" id="txtQueue" data-i18n="checking">Checking…</span>
     </div>
@@ -49,7 +50,7 @@
     </div>
     <div class="np-title" id="npTitle" data-i18n="noMediaTitle">Nothing is playing</div>
     <div class="np-artist" id="npArtist" data-i18n="noMediaHint">Open YouTube, Spotify, Twitch, Kick or SoundCloud</div>
-    <div class="progress" id="npProgress" hidden><div id="npProgressFill"></div></div>
+    <div class="progress" id="npProgress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-label="Playback progress" hidden><div id="npProgressFill"></div></div>
   </section>
 
   <section>
@@ -63,7 +64,7 @@
     <label class="check"><input type="checkbox" id="optDesktopPlayers" /><span data-i18n="optDesktop">Prefer desktop players when active</span></label>
   </section>
 
-  <section id="verCard">
+  <section id="verCard" tabindex="-1">
     <h2 data-i18n="versions">Versions</h2>
     <div class="row">
       <span class="name" data-i18n="verExtension">Extension</span>
@@ -79,7 +80,7 @@
       <button id="updateExtBtn" class="btn" type="button" data-i18n="updateExt" hidden>Update extension</button>
       <button id="updateAppBtn" class="btn main" type="button" data-i18n="updateApp" hidden>Download widget update</button>
     </div>
-    <p class="msg" id="verMsg" hidden></p>
+    <p class="msg" id="verMsg" role="status" aria-live="polite" hidden></p>
   </section>
 
   <section>
@@ -91,6 +92,7 @@
     </div>
     <p data-i18n="fbNote">Opens a short form on GitHub (a free account is needed). Versions and connection status are filled in for you; no personal data.</p>
   </section>
+  </main>
 
   <footer>
     <a href="https://github.com/marcinbuk/YTMusicTaskbar" target="_blank" rel="noopener noreferrer">GitHub</a>

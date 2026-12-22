@@ -67,7 +67,7 @@ try {
 
     # Fills a control with a box whose corners are rounded like the buttons in the widget
     $fillRound = {
-        param($g, $ctl, $color)
+        param($g, $ctl, $color, $strokeColor)
         $r = [int][Math]::Round(8 * $scale)
         $cw = $ctl.Width - 1; $ch = $ctl.Height - 1
         $path = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -80,6 +80,11 @@ try {
         $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
         $g.Clear($bgCol)
         $g.FillPath($brush, $path)
+        if ($strokeColor -ne $null) {
+            $spen = New-Object System.Drawing.Pen($strokeColor, [single](1.5 * $scale))
+            $g.DrawPath($spen, $path)
+            $spen.Dispose()
+        }
         $brush.Dispose(); $path.Dispose()
     }
 
@@ -128,22 +133,26 @@ try {
     $panel.Location = New-Object System.Drawing.Point($pad, $inpY)
     $panel.Size = New-Object System.Drawing.Size(($w - $pad * 3 - $btnW), $inpH)
     $panel.BackColor = $bgCol
-    $panel.Add_Paint({ param($s, $e) & $fillRound $e.Graphics $panel $inpBg })
+    $panel.Add_Paint({ param($s, $e) & $fillRound $e.Graphics $panel $inpBg $(if ($tb.Focused) { $subCol } else { $bdCol }) })
 
     $tb = New-Object System.Windows.Forms.TextBox
     $tb.BorderStyle = [System.Windows.Forms.BorderStyle]::None
     $tb.BackColor = $inpBg
     $tb.ForeColor = $fgCol
     $tb.Font = New-Object System.Drawing.Font("Segoe UI", [float]9.75)
+    $tb.AccessibleName = "Playlist name"
     $tb.Location = New-Object System.Drawing.Point([int][Math]::Round(8 * $scale), [int][Math]::Round(6 * $scale))
     $tb.Size = New-Object System.Drawing.Size(($panel.Width - [int][Math]::Round(16 * $scale)), ($inpH - [int][Math]::Round(10 * $scale)))
     $tb.Text = $Initial
     $tb.MaxLength = 140
+    $tb.Add_GotFocus({ $panel.Invalidate() })
+    $tb.Add_LostFocus({ $panel.Invalidate() })
     $panel.Controls.Add($tb)
     $form.Controls.Add($panel)
 
     $btn = New-Object System.Windows.Forms.Button
     $btn.Text = "Save"
+    $btn.AccessibleName = "Save playlist"
     $btn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
     $btn.FlatAppearance.BorderSize = 0
     $btn.BackColor = $bgCol
@@ -159,7 +168,7 @@ try {
     $btn.Add_Paint({
         param($s, $e)
         $fill = if ($script:btnPressed) { $btnDown } elseif ($script:btnHover -or $btn.Focused) { $btnHot } else { $btnCol }
-        & $fillRound $e.Graphics $btn $fill
+        & $fillRound $e.Graphics $btn $fill $(if ($btn.Focused) { $btnFg } else { $null })
         $flags = [System.Windows.Forms.TextFormatFlags]"HorizontalCenter, VerticalCenter, SingleLine"
         [System.Windows.Forms.TextRenderer]::DrawText($e.Graphics, $btn.Text, $btn.Font, $btn.ClientRectangle, $btnFg, $flags)
     })
@@ -172,9 +181,11 @@ try {
     if ($showFromCur) {
         $cb = New-Object System.Windows.Forms.CheckBox
         $cb.Text = "Start from the playing song ($FromCurCount $(if ($FromCurCount -eq 1) { 'song' } else { 'songs' }))"
+        $cb.AccessibleName = $cb.Text
         $cb.ForeColor = $subCol
         $cb.BackColor = $bgCol
         $cb.Font = $lbl.Font
+        $cb.Cursor = [System.Windows.Forms.Cursors]::Hand
         $cb.Add_GotFocus({ $cb.Invalidate() })
         $cb.Add_LostFocus({ $cb.Invalidate() })
         $cb.Add_Paint({
@@ -200,10 +211,11 @@ try {
                 $g.DrawRectangle($pen, 0, $top, $box - 1, $box - 1)
             }
             $pen.Dispose()
-            $left = $box + [int][Math]::Round(5 * $scale)
+            $left = $box + [int][Math]::Round(6 * $scale)
             $rect = New-Object System.Drawing.Rectangle($left, 0, ($cb.Width - $left), $cb.Height)
+            $txtCol = if ($cb.Checked -or $cb.Focused) { $fgCol } else { $subCol }
             $flags = [System.Windows.Forms.TextFormatFlags]"Left, VerticalCenter, SingleLine, EndEllipsis"
-            [System.Windows.Forms.TextRenderer]::DrawText($g, $cb.Text, $cb.Font, $rect, $subCol, $flags)
+            [System.Windows.Forms.TextRenderer]::DrawText($g, $cb.Text, $cb.Font, $rect, $txtCol, $flags)
         })
         $cb.Location = New-Object System.Drawing.Point([int][Math]::Round(16 * $scale), [int][Math]::Round(74 * $scale))
         $cb.Size = New-Object System.Drawing.Size(($w - [int][Math]::Round(24 * $scale)), [int][Math]::Round(24 * $scale))
@@ -215,7 +227,7 @@ try {
     $doSubmit = {
         if ($script:submitted) { return }
         $name = $tb.Text.Trim()
-        if ([string]::IsNullOrWhiteSpace($name)) { return }
+        if ([string]::IsNullOrWhiteSpace($name)) { $tb.Focus() | Out-Null; return }
         $script:submitted = $true
         $fc = if ($cb -ne $null -and $cb.Checked) { "1" } else { "0" }
         try {

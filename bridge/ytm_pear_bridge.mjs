@@ -286,16 +286,18 @@ function readAppVersion() {
   const selfDir = path.dirname(fileURLToPath(import.meta.url));
   for (const cand of [
     path.join(selfDir, "version.json"),
+    path.join(process.env.APPDATA || "", "Rainmeter", "version.json"),
     path.join(process.env.LOCALAPPDATA || "", "YTMusicTaskbar", "version.json"),
+    path.join(selfDir, "..", "version.json"),
   ]) {
     try {
       if (cand && fs.existsSync(cand)) {
         const j = JSON.parse(fs.readFileSync(cand, "utf8").replace(/^\uFEFF/, ""));
-        if (j?.version) return String(j.version);
+        if (j?.version) return String(j.version).trim().replace(/^v/i, "");
       }
     } catch {}
   }
-  return "2.5.0";
+  return "0.0.0";
 }
 const APP_VERSION = readAppVersion();
 

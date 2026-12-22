@@ -50,24 +50,32 @@ This repository is edited collaboratively by **Claude** and **Antigravity**.
 
 ---
 
-## 4. Verification Commands
+## 4. Verification Commands & Release Process
+
+- **Single source of truth for versions:** `version.json` drives the installer (`installer/YTMusicTaskbar.iss`, `installer/build_installer.ps1`), release workflow (`.github/workflows/release.yml`), and bridge (`bridge/ytm_pear_bridge.mjs`). Use `tools/sync_version.ps1` to bump or verify literal version copies (`manifest.json`, `popup.html`, `addon.xml`, `extension/STORE_PUBLISHING.md`).
+- **CI:** `.github/workflows/ci.yml` runs automatically on `push` / `pull_request` to `main` (syntax checks, version sync, extension validation, `ISCC /O-` dry-run, all Node tests, and all PowerShell + native plugin tests).
+- **Pre-release manual QA:** Follow [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) on a clean Windows machine before publishing a release.
 
 ```powershell
 # Repo <-> Live parity
 powershell -ExecutionPolicy Bypass -File .\tools\sync_live_to_repo.ps1 -Mode Check
 
+# Version single-source-of-truth check
+powershell -ExecutionPolicy Bypass -File .\tools\sync_version.ps1 -Check
+
 # Headless Windows UIA & taskbar geometry check (requires agent-desktop CLI)
 powershell -ExecutionPolicy Bypass -File .\tools\verify_desktop.ps1
 
-# Node test suites (Pear patcher, bridge, extension sites/search, plugin names)
-node --test tests/patch_pear_asar.test.mjs tests/pear_bridge.test.mjs tests/extension_sites.test.mjs tests/extension_search.test.mjs tests/plugin_names.test.mjs
+# Node test suites (version sync, plugin names, Pear patcher, bridge, extension sites/search)
+node --test tests/version_sync.test.mjs tests/plugin_names.test.mjs tests/patch_pear_asar.test.mjs tests/pear_bridge.test.mjs tests/extension_sites.test.mjs tests/extension_search.test.mjs
 
-# PowerShell plugin & tool tests
-powershell -ExecutionPolicy Bypass -File .\tests\queue_plugin.tests.ps1
-powershell -ExecutionPolicy Bypass -File .\tests\wallpaper_plugin.tests.ps1
-powershell -ExecutionPolicy Bypass -File .\tests\taskbartop_plugin.tests.ps1
+# PowerShell plugin, Kodi migration, updater & bug reporter tests
 powershell -ExecutionPolicy Bypass -File .\tests\updater.tests.ps1
 powershell -ExecutionPolicy Bypass -File .\tests\report_bug.tests.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\kodi_migration.tests.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\taskbartop_plugin.tests.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\wallpaper_plugin.tests.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\queue_plugin.tests.ps1
 
 # Build Chrome Web Store extension ZIP
 powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1

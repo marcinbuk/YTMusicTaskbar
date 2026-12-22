@@ -5,19 +5,35 @@
     Inno Setup Windows installer (YTMusicTaskbar-Setup.exe).
 #>
 param(
-    [string]$Version = "2.5.0",
+    [string]$Version = "",
     [string]$ExtStoreUrl = "",
     [switch]$SkipWebNowPlayingDownload
 )
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$versionFile = Join-Path $repoRoot "version.json"
+$versionMeta = Get-Content -Path $versionFile -Raw -Encoding UTF8 | ConvertFrom-Json
+$canonicalVersion = ([string]$versionMeta.version).Trim() -replace '^[vV]', ''
+if (-not $canonicalVersion) { throw "version.json has no 'version' field" }
+if (-not $Version) {
+    $Version = $canonicalVersion
+} else {
+    $Version = $Version.Trim() -replace '^[vV]', ''
+    if ($Version -ne $canonicalVersion) {
+        throw "Requested -Version '$Version' does not match version.json ('$canonicalVersion'). Update version.json (or run tools\sync_version.ps1) first."
+    }
+}
 $vendorDir = Join-Path $PSScriptRoot "vendor"
 $wnpDll = Join-Path $vendorDir "WebNowPlaying.dll"
 $issPath = Join-Path $PSScriptRoot "YTMusicTaskbar.iss"
 
 # 1. Build & validate browser extension ZIP package
 Write-Output "[1/4] Building browser extension ZIP..."
+$extManifest = Get-Content -Path (Join-Path $repoRoot "extension\ytmusic-taskbar-bridge\manifest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+if ($versionMeta.components.extension -and $extManifest.version -ne $versionMeta.components.extension) {
+    throw "Extension version mismatch: manifest.json ($($extManifest.version)) != version.json ($($versionMeta.components.extension)). Run tools\sync_version.ps1."
+}
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repoRoot "extension\build_extension.ps1")
 if ($LASTEXITCODE -ne 0) { throw "Extension packaging failed" }
 
@@ -28,6 +44,9 @@ $addonDir = Join-Path $repoRoot "kodi\$addonId"
 [xml]$addonXml = [System.IO.File]::ReadAllText((Join-Path $addonDir "addon.xml"), [System.Text.Encoding]::UTF8)
 $addonVersion = $addonXml.addon.version
 if ($addonXml.addon.id -ne $addonId -or -not $addonVersion) { throw "Unexpected add-on id or version in $addonDir\addon.xml" }
+if ($versionMeta.components.kodiPip -and $addonVersion -ne $versionMeta.components.kodiPip) {
+    throw "Kodi PiP version mismatch: addon.xml ($addonVersion) != version.json ($($versionMeta.components.kodiPip)). Run tools\sync_version.ps1."
+}
 $distDir = Join-Path $repoRoot "dist"
 New-Item -ItemType Directory -Force -Path $distDir | Out-Null
 $addonZip = Join-Path $distDir "$addonId-$addonVersion.zip"

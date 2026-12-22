@@ -127,8 +127,8 @@ describe("the bridge", { concurrency: 4 }, () => {
         pear.routes.set("GET /api/v1/queue-lite", () => (down ? { status: 500, body: { error: "renderer busy" } } : liteQueue(3)));
       },
     });
-    const note = await waitFor(() => b.queue.notes().find((m) => m.text.includes("Reconnecting to YouTube Music")), 10000, "the 'reconnecting' note");
-    assert.match(note.text, /^NOTE 4500 Reconnecting to YouTube Music/);
+    const note = await waitFor(() => b.queue.notes().find((m) => m.text.includes("Reconnecting…")), 10000, "the 'reconnecting' note");
+    assert.match(note.text, /^NOTE 4500 Reconnecting…/);
     const firstTry = b.pear.of("/api/v1/queue-lite")[0].start;
     // Three tries with pauses of ~450 and ~900 ms come before the note
     assert.ok(note.at - firstTry >= 1300, `the note came ${note.at - firstTry} ms after the first try`);
@@ -137,7 +137,7 @@ describe("the bridge", { concurrency: 4 }, () => {
     assert.equal(st.pearHealth.stale, true);
     assert.equal(st.pearHealth.staleEndpoints.queue, true);
     assert.ok(b.pear.of("/api/v1/queue-lite").length >= 6, "every failed refresh tried three times");
-    assert.equal(b.queue.notes().filter((m) => m.text.includes("Reconnecting to YouTube Music")).length, 1, "one note, not one per failure");
+    assert.equal(b.queue.notes().filter((m) => m.text.includes("Reconnecting…")).length, 1, "one note, not one per failure");
 
     down = false;
     b.queue.send("GET");
@@ -314,7 +314,7 @@ describe("the bridge", { concurrency: 4 }, () => {
     assert.ok(woke && Number(woke[1]) >= 5, "the wake-up is logged");
     await waitFor(() => b.pear.of("/api/v1/song").some((r) => r.start >= resumedAt + 1500), 8000, "the song to be asked for again");
     await waitFor(async () => (await b.status()).pearHealth.staleEndpoints.queue, 10000, "the failed refresh after waking");
-    assert.equal(b.queue.notes().filter((m) => m.at >= resumedAt && m.text.includes("Reconnecting to YouTube Music")).length, 0,
+    assert.equal(b.queue.notes().filter((m) => m.at >= resumedAt && m.text.includes("Reconnecting…")).length, 0,
       "no 'reconnecting' note for requests that fail right after waking");
     assert.ok((await b.status()).lastWakeAt >= suspendedAt);
   });

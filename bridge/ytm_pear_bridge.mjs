@@ -339,7 +339,7 @@ function markPearStale(kind, reason = "") {
   const justWoke = now - lastWakeMs < 20000;
   if (!justWoke && (!wasStale || now - pearHealth.lastStaleNoteAt > 15000)) {
     pearHealth.lastStaleNoteAt = now;
-    sendQueueNote("Reconnecting to YouTube Music…", 4500);
+    sendQueueNote("Reconnecting…", 4500);
   }
 }
 
@@ -3112,7 +3112,7 @@ function kodiApplyItem(item) {
   } else if (type === "movie") {
     artist = Number(item.year) > 0 ? `Movie • ${item.year}` : "Movie";
   } else if (type === "channel") {
-    artist = kodiStrip(item.channel) || "Telewizja";
+    artist = kodiStrip(item.channel) || "Live TV";
   } else if (type === "song" || type === "musicvideo" || kodi.type === "audio") {
     artist = kodiStrip(item.displayartist) || kodiStrip(artists);
     album = kodiStrip(item.album);
@@ -4234,7 +4234,7 @@ function kodiRelWriteInc(immediate = false) {
     msg = "Nothing watched yet, start with Search";
   } else if (tab === "search") {
     head = kodiRel.searchQuery ? `Search: ${kodiRel.searchQuery}` : "Search Elementum";
-    sub = total > 0 ? "Movies play in PiP, shows open their seasons" : "";
+    sub = total > 0 ? "Click to play or open" : "";
     msg = viewStatus === "loading"
       ? "Searching…"
       : (kodiRel.searchQuery ? kodiRel.searchMsg || `No results for "${kodiRel.searchQuery}"` : "Click the search icon to find a movie or show");
@@ -4254,7 +4254,8 @@ function kodiRelWriteInc(immediate = false) {
   if (ready && total > KODI_REL_VISIBLE) {
     const a = kodiRel.offset + 1;
     const b = Math.min(total, kodiRel.offset + KODI_REL_VISIBLE);
-    sub = sub ? `${sub} • ${a}–${b} of ${total}` : `${a}–${b} of ${total}`;
+    // First, because the end of a long line is cut off
+    sub = sub ? `${a}–${b} of ${total} • ${sub}` : `${a}–${b} of ${total}`;
   }
 
   // Up to 3 tabs; the skin shows the count after the name in a quieter color
@@ -5290,7 +5291,7 @@ function kodiHistoryRecordPlayback(force = false) {
       key: `show:${showTmdb}`,
       kind: "show",
       tmdb: showTmdb,
-      title: kodiStrip(it.showtitle) || "TV show",
+      title: kodiStrip(it.showtitle), // when Kodi leaves it out, the title we know stays, or TMDB is asked
       season: Number(it.season) || 1,
       episode: Number(it.episode) || 1,
       epTitle: cleanEpisodeTitle(it.title || it.label, Number(it.episode) || 1),
@@ -5365,8 +5366,8 @@ async function kodiImportFromMyVideosDb() {
       const key = p.kind === "episode" ? `show:${p.showTmdb}` : `movie:${p.movieTmdb}`;
       if (seenKeys.has(key)) continue;
       seenKeys.add(key);
-      const ts = r.lastPlayed ? Date.parse(String(r.lastPlayed).replace(" ", "T")) : 0;
-      const updatedAt = Number.isFinite(ts) && ts > 0 ? ts : Date.now() - seenKeys.size * 60000;
+      const updatedAt = Date.parse(String(r.lastPlayed || "").replace(" ", "T"));
+      if (!(updatedAt > 0)) continue; // never watched, or marked as unwatched: nothing to continue
       const existing = kodiHistory.find((x) => x.key === key);
       if (existing && (Number(existing.updatedAt) || 0) >= updatedAt) continue;
       const parsedName = kodiParseTitleFromElUrl(r.strFilename, p.kind);
@@ -5746,7 +5747,8 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
     }
   }
   if (sseq !== kodiRel.searchSeq) return;
-  kodiRel.browseSub = eps.length > 0 ? `Season ${seasonNum} • Click to play in PiP` : `Season ${seasonNum}`;
+  // A longer list shows its position there, and that needs the room
+  kodiRel.browseSub = eps.length > 0 && eps.length <= KODI_REL_VISIBLE ? `Season ${seasonNum} • Click to play in PiP` : `Season ${seasonNum}`;
   kodiRel.browseMsg = answered ? "" : kodiNoAnswerMsg("open the show again");
   kodiRel.browseItems = eps;
   kodiRel.browseStatus = eps.length > 0 ? "ready" : "empty";

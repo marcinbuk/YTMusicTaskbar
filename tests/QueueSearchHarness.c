@@ -281,6 +281,16 @@ void __stdcall test_main(void) {
   type_text(L"numb");
   check(is_cmd(next_cmd(t_bridge), "SEARCH", "numb"), "and searches YouTube Music");
 
+  /* The bridge keeps the sleep timer while YouTube Music is closed, but it cannot report it then */
+  char f[40];
+  int k = append_a(f, 0, 40, "SLEEP ");
+  k += int_to_ascii((int)unix_now_sec() + 590, f + k);
+  handle_bridge_frame(f, k);
+  drop(&g_pearCh, &t_bridge);
+  check(value(MK_SLEEP_MENU, 0) == 1.0 && wcs_ieq(t_measure.strBuf, L"Cancel sleep timer (in 10 min)"), "YouTube Music is closed: the menu still shows the sleep timer");
+  g_sleepUntilSec = unix_now_sec();
+  check(value(MK_SLEEP_MENU, 0) == 0.0 && wcs_ieq(t_measure.strBuf, L"Sleep timer: off"), "and shows it as off when the time is up");
+
   print("Queue plugin search tests: ");
   print_int(t_passed);
   print(" passed, ");

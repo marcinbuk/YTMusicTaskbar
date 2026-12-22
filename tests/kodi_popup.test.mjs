@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { DatabaseSync } from "node:sqlite";
 import { control, fakeJson, fakeKodi, kodiPopup, sleep, startBridge, waitFor } from "./bridge_harness.mjs";
 
 const EPISODE = {
@@ -115,6 +116,50 @@ describe("the Kodi popup", { concurrency: true }, () => {
     assert.equal(kodiPopup(b).KHead, "Continue watching", "the tab is still the one that was opened");
     await control(b, "/kodi/related/tab?t=ep");
     assert.equal(kodiPopup(b).KT0, "3. Episode title 3", "the episodes are there when asked for");
+  });
+
+  test("a long list shows its position before the hint", async (t) => {
+    const many = (make) => Array.from({ length: 20 }, (_, i) => make(i + 1));
+    const tmdb = await fakeJson(t, (route) => {
+      if (route === "/search/multi") return { results: many((n) => ({ media_type: "tv", id: 99 + n, name: `Show ${n}`, popularity: 50 - n })) };
+      if (route === "/tv/100") return { seasons: [{ season_number: 1, episode_count: 20, name: "Season 1" }] };
+      if (route === "/tv/100/season/1") return { episodes: many((n) => ({ episode_number: n, name: `Episode title ${n}`, air_date: "2020-01-01" })) };
+      return undefined;
+    });
+    const b = await startBridge(t, { env: { TMDB_API_BASE: `http://127.0.0.1:${tmdb.port}` } });
+    await control(b, "/kodi/search?sync=1&q=show");
+    assert.match(kodiPopup(b).KSub, /^1–7 of \d+ • Click to play or open$/);
+    await control(b, "/kodi/related/open?i=0"); // a show with one season opens its episodes at once
+    await waitFor(() => kodiPopup(b).KSub === "1–7 of 20 • Season 1", 5000, "the episodes");
+  });
+
+  test("'Continue watching' keeps the name of a show and skips what was marked as unwatched", async (t) => {
+    const hour = 3600000;
+    const saved = [
+      { key: "show:100", kind: "show", tmdb: "100", title: "Test Show", season: 1, episode: 1, pos: 60, dur: 2700, updatedAt: Date.now() - hour },
+      { key: "movie:603", kind: "movie", tmdb: "603", title: "Older Movie", year: 1999, pos: 1200, dur: 8160, updatedAt: Date.now() - 48 * hour },
+    ];
+    const kodi = await fakeKodi(t, kodiPlaying({ ...EPISODE, showtitle: "" }));
+    const b = await startBridge(t, {
+      env: { KODI_PORT: String(kodi.port) },
+      setup: (_, { tmp }) => {
+        fs.writeFileSync(path.join(tmp, "kodi_history.json"), JSON.stringify(saved));
+        fs.mkdirSync(path.join(tmp, "KodiDb"));
+        const db = new DatabaseSync(path.join(tmp, "KodiDb", "MyVideos131.db"));
+        db.exec("CREATE TABLE files (idFile INTEGER PRIMARY KEY, strFilename TEXT, playCount INTEGER, lastPlayed TEXT); CREATE TABLE bookmark (idFile INTEGER, type INTEGER, timeInSeconds REAL, totalTimeInSeconds REAL)");
+        const local = new Date(Date.now() - 24 * hour - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace("T", " ");
+        const add = db.prepare("INSERT INTO files (strFilename, playCount, lastPlayed) VALUES (?, ?, ?)");
+        add.run("plugin://plugin.video.elementum/movie/604/play/Newer%20Movie%20(2003)", 1, local);
+        add.run("plugin://plugin.video.elementum/movie/603/play/Older%20Movie%20(1999)", null, null);
+        add.run("plugin://plugin.video.elementum/movie/605/play/Never%20Watched%20(2003)", null, null);
+        db.close();
+      },
+    });
+    await waitFor(() => /"episode": 2/.test(fs.readFileSync(path.join(b.tmp, "kodi_history.json"), "utf8")), 10000, "the episode that plays now");
+    await control(b, "/kodi/related/tab?t=cont");
+    const p = await waitFor(() => { const v = kodiPopup(b); return v.KCount === "3" && v; }, 5000, "three entries");
+    assert.deepEqual([p.KT0, p.KT1, p.KT2], ["Test Show", "Newer Movie", "Older Movie"]);
+    assert.match(p.KS2, /20:00/, "the saved position is still there");
   });
 });
 

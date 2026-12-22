@@ -58,13 +58,15 @@ foreach ($f in $bridgeFiles) { $pairs += @{ Repo = "$RepoRoot\bridge\$f";     Li
 foreach ($f in $pluginFiles) { $pairs += @{ Repo = "$RepoRoot\plugins\$f";    Live = "$liveRm\Plugins\$f";  Label = "plugins\$f" } }
 $pairs += @{ Repo = "$RepoRoot\version.json"; Live = "$liveRm\version.json"; Label = "version.json" }
 
-# Line ends depend on the checkout (CRLF or LF) and are no difference; programs are compared byte by byte
+# Line ends depend on the checkout (CRLF or LF) and are no difference; programs are compared byte by byte.
+# "-ceq" would overlook characters such as NUL, and Get-FileHash is missing in some environments.
 function Test-SameFile([string]$A, [string]$B) {
-    if ((Get-FileHash $A -Algorithm SHA256).Hash -eq (Get-FileHash $B -Algorithm SHA256).Hash) { return $true }
-    if ($A -match '\.(dll|exe)$') { return $false }
-    $latin1 = [Text.Encoding]::GetEncoding(28591)
-    $texts = foreach ($f in $A, $B) { $latin1.GetString([IO.File]::ReadAllBytes($f)) -replace "`r`0?", "" }
-    return $texts[0] -ceq $texts[1]
+    $latin1 = [Text.Encoding]::GetEncoding(28591) # one character per byte
+    $texts = foreach ($f in $A, $B) {
+        $text = $latin1.GetString([IO.File]::ReadAllBytes($f))
+        if ($A -match '\.(dll|exe)$') { $text } else { $text -replace "`r`0?", "" }
+    }
+    return [string]::Equals($texts[0], $texts[1], [StringComparison]::Ordinal)
 }
 
 $diffs = 0

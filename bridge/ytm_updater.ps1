@@ -137,7 +137,11 @@ function Verify-Sha256 {
     if (-not $expected) {
         throw "No SHA-256 checksum was found for $fileName in SHA256SUMS.txt."
     }
-    $actual = (Get-FileHash -Path $FilePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    # Not Get-FileHash: Windows PowerShell does not find it when the bridge was started from a PowerShell 7 window
+    $stream = [IO.File]::OpenRead($FilePath)
+    try {
+        $actual = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($stream)).Replace("-", "").ToLowerInvariant()
+    } finally { $stream.Dispose() }
     if ($actual -ne $expected) {
         throw "SHA-256 checksum mismatch for $fileName (expected $expected, got $actual)."
     }
@@ -173,9 +177,11 @@ if ($RunSetup) {
         $setup.WaitForExit()
         $code = $setup.ExitCode
     } catch { Write-UpdLog "Setup did not start: $($_.Exception.Message)" }
+    # This one, and those that versions up to 2.5.0 left here after every update
+    Get-ChildItem -Path (Split-Path -Parent $RunSetup) -Filter "YTMusicTaskbar-Setup-v*.exe" -File -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
     if ($code -eq 0) {
         Write-UpdLog "Setup finished."
-        Remove-Item -Path $RunSetup -Force -ErrorAction SilentlyContinue
         exit 0
     }
     Write-UpdLog "Setup ended with code $code. Starting the widget again."

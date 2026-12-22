@@ -929,7 +929,7 @@ export function createExtras(ctx) {
     if (a === "END") {
       const [target, label, hasEnd] = endTarget();
       if (!target) { note("Nothing is playing"); return; }
-      if (!hasEnd) { note("Live stream has no end – choose minutes", 4000); return; }
+      if (!hasEnd) { note("Live stream: choose minutes", 4000); return; }
       stopEndFade();
       setTimer(2, 0, target, label);
       note(`Sleep: ${label}`);

@@ -55,7 +55,9 @@ try {
   Write-Host "=== 2. Verify-Sha256 ==="
   $file = Join-Path $tmp "YTMusicTaskbar-Setup-v9.9.9.exe"
   [IO.File]::WriteAllText($file, "fake installer")
-  $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+  # Windows PowerShell does not have this command when the bridge was started from a PowerShell 7 window
+  function Get-FileHash { throw "The term 'Get-FileHash' is not recognized" }
+  $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($file))).Replace("-", "").ToLowerInvariant()
   Assert-True (Verify-Sha256 -FilePath $file -SumsText "$hash  YTMusicTaskbar-Setup-v9.9.9.exe") "matching checksum"
   Assert-True (Verify-Sha256 -FilePath $file -SumsText "0000000000000000000000000000000000000000000000000000000000000000  other.zip`r`n$($hash.ToUpperInvariant()) *ytmusictaskbar-setup-v9.9.9.EXE`r`n") "upper-case hash, binary marker, other files listed"
   Assert-Throws { Verify-Sha256 -FilePath $file -SumsText ("1" * 64 + "  YTMusicTaskbar-Setup-v9.9.9.exe") } "mismatch" "wrong checksum is refused"
@@ -214,15 +216,19 @@ try {
 
   Write-Host "=== 5. Running Setup ==="
   $skipFile = Join-Path $env:LOCALAPPDATA "YTMusicTaskbar\update_skip.txt"
+  $dlDir = Split-Path -Parent $setupExe
+  "older" | Set-Content (Join-Path $dlDir "YTMusicTaskbar-Setup-v2.4.0.exe")
   $mock.started = @()
   & $updater -Mode Auto -RunSetup $setupExe | Out-Null
   Assert-Eq "$LASTEXITCODE $($mock.started.Count) $($mock.started[0].FilePath) $($mock.started[0].Args)" "0 1 $setupExe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES" "Auto: Setup runs silently"
-  Assert-True (-not (Test-Path $setupExe) -and -not (Test-Path $skipFile)) "Setup finished: the download is deleted, the version is not skipped"
+  Assert-Eq "$(@(Get-ChildItem $dlDir -Filter *.exe).Count) $(Test-Path $skipFile)" "0 False" "Setup finished: this download and older ones are deleted, the version is not skipped"
 
   New-Release "v2.4.2"
   $mock.exitCode = 5
+  "setup" | Set-Content $setupExe
   & $updater -Mode Auto -RunSetup $setupExe | Out-Null
   Assert-Eq "$LASTEXITCODE $($mock.started.Count) $($mock.started[1].FilePath)" "1 2 $(Join-Path $tmp 'RestartBridgeAndWidget.cmd')" "Setup failed: everything is started again"
+  Assert-True (-not (Test-Path $setupExe)) "Setup failed: the download is deleted"
   Assert-Eq $mock.said.Count 0 "Setup failed in Auto mode: no message box"
   $mock.started = @()
   & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null

@@ -1195,7 +1195,7 @@ static void channel_closed_locked(QueueChannel* ch) {
   if (ch->isPear) {
     clear_xv(&g_xv[0]); /* Recently played */
     clear_xv(&g_xv[XV_PICKER - XV_HISTORY]);
-    g_sleepMode = 0;
+    /* The sleep timer stays: the bridge keeps it, and without YouTube Music it still stops Kodi */
     g_noteUntilMs = 0;
   } else {
     g_pipActive = 0;
@@ -2676,14 +2676,15 @@ static void fill_xview_header(MeasureData* m, ViewRef* v) {
 
 static double fill_sleep_menu(MeasureData* m) {
   WCHAR* s = m->strBuf;
-  if (g_sleepMode == 0) {
+  ULONGLONG now = unix_now_sec();
+  /* While YouTube Music is closed the bridge cannot say that the time is up, but the clock can */
+  if (g_sleepMode == 0 || (g_sleepMode == 1 && now >= g_sleepUntilSec)) {
     wcs_copy(s, STR_CAP, L"Sleep timer: off");
     return 0.0;
   }
   wcs_copy(s, STR_CAP, L"Cancel sleep timer (");
   if (g_sleepMode == 1) {
-    ULONGLONG now = unix_now_sec();
-    int left = g_sleepUntilSec > now ? (int)(g_sleepUntilSec - now) : 0;
+    int left = (int)(g_sleepUntilSec - now);
     wcs_append(s, STR_CAP, L"in ");
     wcs_append_int(s, STR_CAP, (left + 59) / 60);
     wcs_append(s, STR_CAP, L" min)");

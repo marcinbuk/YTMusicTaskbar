@@ -8,6 +8,9 @@
       - Optionally downloads & installs official upstream Elementum (windows_x64),
         Elementum Burst, ElementumOrg repository, TMDb Helper, and our elementum.json player
       - Enables installed addons in Kodi's Addons33.db (via Node.js built-in sqlite)
+.PARAMETER Update
+    A silent update of the widget: refresh our own files where they are still installed, and leave Kodi's settings,
+    removed or disabled add-ons, and the add-ons that Kodi updates itself alone.
 #>
 param(
     [switch]$InstallKodiApp,
@@ -17,6 +20,7 @@ param(
     [string]$KodiAppData = "$env:APPDATA\Kodi",
     [string]$NodeExe = "",
     [string]$LogFile = "",
+    [switch]$Update,
     [switch]$DryRun
 )
 
@@ -229,7 +233,7 @@ if ($InstallKodiApp -and -not $kodiExe) {
 
 $addonsDir = Join-Path $KodiAppData "addons"
 $userDataDir = Join-Path $KodiAppData "userdata"
-if (-not $DryRun) {
+if (-not $DryRun -and -not $Update) {
     New-Item -ItemType Directory -Force -Path $addonsDir, $userDataDir | Out-Null
 }
 
@@ -248,7 +252,10 @@ if ($InstallPiP) {
     $legacyProfileDir = Join-Path (Join-Path $userDataDir "addon_data") $legacyAddonId
     $newProfileDir = Join-Path (Join-Path $userDataDir "addon_data") $addonId
     $kodiRunning = [bool](Get-Process -Name "kodi" -ErrorAction SilentlyContinue)
-    if (Test-Path $srcAddon) {
+    $hasLegacy = Test-Path -LiteralPath $legacyAddonDir
+    if ($Update -and -not $hasLegacy -and -not (Test-Path -LiteralPath $dstAddon)) {
+        Write-KLog "The PiP add-on is no longer in Kodi; leaving it that way."
+    } elseif (Test-Path $srcAddon) {
         Write-KLog "Installing Kodi PiP add-on $addonId -> $dstAddon"
         if ($kodiRunning) {
             Write-KLog "Kodi is running; the new add-on will migrate the profile and disable the old add-on when it starts. Rerun setup with Kodi closed to remove the old add-on files and migrate its database entry." "WARN"
@@ -263,7 +270,7 @@ if ($InstallPiP) {
                 Write-KLog "Removed old Kodi add-on files: $legacyAddonDir"
             }
         }
-        $installedAddonIds.Add($addonId)
+        if ($hasLegacy -or -not $Update) { $installedAddonIds.Add($addonId) }
     } else {
         Write-KLog "$addonId payload not found at $srcAddon" "WARN"
     }
@@ -271,9 +278,11 @@ if ($InstallPiP) {
     # Enable Kodi JSON-RPC TCP (127.0.0.1:9090) & Unknown Sources so PiP + taskbar controls work immediately.
     # services.esallinterfaces is left alone on purpose: it would open this password-less port to the whole
     # local network, and the bridge only ever connects to 127.0.0.1.
-    Ensure-GuiSetting -GuiPath (Join-Path $userDataDir "guisettings.xml") -Settings @{
-        "services.esenabled"    = "true"
-        "addons.unknownsources" = "true"
+    if (-not $Update) {
+        Ensure-GuiSetting -GuiPath (Join-Path $userDataDir "guisettings.xml") -Settings @{
+            "services.esenabled"    = "true"
+            "addons.unknownsources" = "true"
+        }
     }
 }
 
@@ -285,6 +294,7 @@ if ($InstallElementum) {
         @{ Repo = "elgatito/script.elementum.burst";             Id = "script.elementum.burst";         Regex = '\.zip$' },
         @{ Repo = "jurialmunkey/plugin.video.themoviedb.helper"; Id = "plugin.video.themoviedb.helper"; Regex = '\.zip$' }
     )
+    if ($Update) { $upstream = @() }
     foreach ($u in $upstream) {
         $existing = Join-Path $addonsDir $u.Id
         if (Test-Path (Join-Path $existing "addon.xml")) {
@@ -300,7 +310,7 @@ if ($InstallElementum) {
     # Install custom Elementum player for TMDb Helper
     $srcPlayer = Join-Path $KodiPayloadDir "players\elementum.json"
     $dstPlayerDir = Join-Path $userDataDir "addon_data\plugin.video.themoviedb.helper\players"
-    if (Test-Path $srcPlayer) {
+    if ((Test-Path $srcPlayer) -and (-not $Update -or (Test-Path (Join-Path $dstPlayerDir "elementum.json")))) {
         Write-KLog "Installing TMDb Helper Elementum player -> $dstPlayerDir\elementum.json"
         if (-not $DryRun) {
             New-Item -ItemType Directory -Force -Path $dstPlayerDir | Out-Null

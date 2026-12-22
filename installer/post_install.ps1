@@ -5,6 +5,9 @@
     Handles missing prerequisites (winget), WebNowPlaying.dll verification,
     Pear Desktop app.asar patching & config.json setup, Windows autostart,
     Rainmeter skin activation, and optional Kodi / Admin Hotkeys setup.
+.PARAMETER Update
+    A silent update, where nobody has chosen anything: refresh what is there, leave out what was removed or
+    turned off since the installation, and start only the programs that Setup has closed.
 #>
 param(
     [switch]$InstallDeps,
@@ -23,6 +26,10 @@ param(
     [string]$StartupDir = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup",
     [string]$PearResourcesDir = "",
     [string]$PearConfigPath = "",
+    [string]$RainmeterExe = "",
+    [switch]$Update,
+    [switch]$PearWasClosed,
+    [switch]$RainmeterWasClosed,
     [switch]$SkipStopProcesses,
     [switch]$DryRun
 )
@@ -40,6 +47,7 @@ function Write-Log {
 }
 
 function Find-RainmeterExe {
+    if ($RainmeterExe) { return $RainmeterExe }
     $cands = @(
         "$env:ProgramFiles\Rainmeter\Rainmeter.exe",
         "${env:ProgramFiles(x86)}\Rainmeter\Rainmeter.exe",
@@ -194,15 +202,22 @@ function Test-PearSignedIn {
     return $false
 }
 
+# Rainmeter keeps in Rainmeter.ini which skins are open
+function Test-WidgetClosed {
+    $ini = Join-Path $RainmeterAppData "Rainmeter.ini"
+    if (-not (Test-Path $ini)) { return $false }
+    return [IO.File]::ReadAllText($ini) -match '(?ms)^\[YTMusicTaskbar\]\s*$(?:(?!^\[).)*?^Active=0\s*$'
+}
+
 Write-Log "=== YTMusicTaskbar Post-Install Starting ==="
-Write-Log "Flags: InstallDeps=$InstallDeps PatchPear=$PatchPear EnableAutostart=$EnableAutostart InstallKodi=$InstallKodi InstallAdminHotkeys=$InstallAdminHotkeys LaunchAll=$LaunchAll DryRun=$DryRun"
+Write-Log "Flags: Update=$Update InstallDeps=$InstallDeps PatchPear=$PatchPear EnableAutostart=$EnableAutostart InstallKodi=$InstallKodi InstallAdminHotkeys=$InstallAdminHotkeys LaunchAll=$LaunchAll DryRun=$DryRun"
 
 # 1. Check & optionally install prerequisites via winget
 $rmExe = Find-RainmeterExe
 $nodeExe = Find-NodeExe
 $pearRes = Find-PearResourcesDir
 
-if ($InstallDeps) {
+if ($InstallDeps -and -not $Update) {
     if (-not $rmExe) {
         Invoke-WingetInstall -PackageId "Rainmeter.Rainmeter" -DisplayName "Rainmeter" | Out-Null
         $rmExe = Find-RainmeterExe
@@ -258,11 +273,12 @@ if ($PatchPear) {
         Write-Log "patch_pear_asar.mjs missing at $patcherScript" "WARN"
     } else {
         $alreadySignedIn = Test-PearSignedIn
-        $needsFirstLogin = (-not $alreadySignedIn) -or $OpenPearForLogin
+        $needsFirstLogin = (-not $Update) -and ((-not $alreadySignedIn) -or $OpenPearForLogin)
         Stop-RunningProcesses
 
         $asarPath = Join-Path $pearRes "app.asar"
         $patchArgs = @($patcherScript, "--asar", $asarPath, "--configure-config", "--force")
+        if ($Update) { $patchArgs += "--keep-options" }
         if ($PearConfigPath) {
             $patchArgs += @("--config", $PearConfigPath)
         }
@@ -285,7 +301,9 @@ if ($PatchPear) {
 if ($EnableAutostart) {
     $srcVbs = Join-Path $RainmeterAppData "ytm_pear_bridge.vbs"
     $dstVbs = Join-Path $StartupDir "YTMusicPearBridge.vbs"
-    if (Test-Path $srcVbs) {
+    if ($Update -and -not (Test-Path $dstVbs)) {
+        Write-Log "The Windows Startup launcher was removed; leaving it that way."
+    } elseif (Test-Path $srcVbs) {
         Write-Log "Installing Windows Startup launcher: $dstVbs"
         if (-not $DryRun) {
             New-Item -ItemType Directory -Force -Path $StartupDir | Out-Null
@@ -307,7 +325,7 @@ if ($InstallKodi -or $InstallElementum) {
             KodiAppData    = $KodiAppData
             LogFile        = $logFile
         }
-        if ($InstallDeps) { $kp["InstallKodiApp"] = $true }
+        if ($Update) { $kp["Update"] = $true } elseif ($InstallDeps) { $kp["InstallKodiApp"] = $true }
         if ($InstallKodi) { $kp["InstallPiP"] = $true }
         if ($InstallElementum) { $kp["InstallElementum"] = $true }
         if ($nodeExe) { $kp["NodeExe"] = $nodeExe }
@@ -334,7 +352,9 @@ if ($LaunchAll -and -not $DryRun) {
     $ytmVbs = Join-Path $RainmeterAppData "ytm_daemon.vbs"
     $bridgeVbs = Join-Path $RainmeterAppData "ytm_pear_bridge.vbs"
 
-    if (Test-Path $ytmVbs) {
+    if ($PearWasClosed) {
+        Write-Log "YouTube Music was not running before the update; leaving it closed."
+    } elseif (Test-Path $ytmVbs) {
         Write-Log "Starting YouTube Music (Pear Desktop) in background..."
         Start-Process -FilePath "wscript.exe" -ArgumentList "//B", "`"$ytmVbs`"" -WindowStyle Hidden
         Start-Sleep -Seconds 2
@@ -346,7 +366,9 @@ if ($LaunchAll -and -not $DryRun) {
         Start-Sleep -Seconds 1
     }
 
-    if ($rmExe -and (Test-Path $rmExe)) {
+    if ($RainmeterWasClosed) {
+        Write-Log "Rainmeter was not running before the update; leaving it closed."
+    } elseif ($rmExe -and (Test-Path $rmExe)) {
         $rmRunning = Get-Process -Name "Rainmeter" -ErrorAction SilentlyContinue
         if (-not $rmRunning) {
             Write-Log "Starting Rainmeter..."
@@ -357,8 +379,12 @@ if ($LaunchAll -and -not $DryRun) {
             & $rmExe !RefreshApp
             Start-Sleep -Seconds 2
         }
-        Write-Log "Activating YTMusicTaskbar skin on taskbar..."
-        & $rmExe !ActivateConfig "YTMusicTaskbar" "YTMusicTaskbar.ini"
+        if ($Update -and (Test-WidgetClosed)) {
+            Write-Log "The widget was closed before the update; leaving it closed."
+        } else {
+            Write-Log "Activating YTMusicTaskbar skin on taskbar..."
+            & $rmExe !ActivateConfig "YTMusicTaskbar" "YTMusicTaskbar.ini"
+        }
     } else {
         Write-Log "Rainmeter executable not found; install Rainmeter and load YTMusicTaskbar\YTMusicTaskbar.ini." "WARN"
     }

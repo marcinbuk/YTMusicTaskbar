@@ -93,6 +93,8 @@ english.StartKodi=Install or repair Kodi + PiP + Elementum
 english.StartWidgetSettings=Widget settings (Settings.inc)
 english.StartExtension=Get the browser extension
 english.StartUninstall=Uninstall YTMusicTaskbar
+english.UninstHotkeys=Page Up and Page Down are set up for games that run as administrator. Windows will now ask for permission to remove that helper.
+english.UninstHotkeysKept=The helper for games that run as administrator was not removed. To remove it later, open Task Scheduler and delete the task YTMusicHotkeysAdmin.
 english.WallPageTitle=Cover & Thumbnail Desktop Wallpaper
 english.WallPageDesc=Choose how the Windows desktop wallpaper behaves while playing music, videos, or live streams.
 english.WallModeLbl=Desktop wallpaper style while playing (song covers, YouTube / Kodi / Netflix / Twitch / Kick thumbnails):
@@ -216,6 +218,23 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Win
 var
   WallPage: TWizardPage;
   WallModeCombo: TNewComboBox;
+  RainmeterWasOpen, PearWasOpen: Boolean;
+
+// An update that ytm_updater.ps1 has started. Nobody sees the pages with the options, so nobody has chosen anything:
+// what was removed or turned off since the installation has to stay that way.
+function IsSilentUpdate(): Boolean;
+begin
+  Result := WizardSilent() and (WizardForm.PrevAppDir <> '');
+end;
+
+// Returns False only when Windows found no such program running
+function CloseProgram(const Exe: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  Exec('taskkill.exe', '/IM "' + Exe + '" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := (ResultCode <> 128);
+end;
 
 // Where Rainmeter keeps its skins: Rainmeter.ini says so once Rainmeter has run, and until then it is the Documents folder.
 function SkinDir(Param: String): String;
@@ -430,9 +449,10 @@ var
 begin
   Result := '';
   // Stop Rainmeter, bridge, hotkeys, and Pear Desktop cleanly before overwriting files
-  Exec('taskkill.exe', '/IM Rainmeter.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec('taskkill.exe', '/IM YTMHotkeys.exe /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-  Exec('taskkill.exe', '/IM "YouTube Music.exe" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  RainmeterWasOpen := CloseProgram('Rainmeter.exe');
+  CloseProgram('YTMHotkeys.exe');
+  PearWasOpen := CloseProgram('YouTube Music.exe');
+  if CloseProgram('Pear Desktop.exe') then PearWasOpen := True;
   Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''node.exe'' -and $_.CommandLine -like ''*ytm_pear_bridge.mjs*'' } | Stop-Process -Force -ErrorAction SilentlyContinue"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(900);
 end;
@@ -445,7 +465,16 @@ begin
   Args := Args + ' -InstallRoot "' + ExpandConstant('{app}') + '"';
   Args := Args + ' -RainmeterAppData "' + ExpandConstant('{userappdata}\Rainmeter') + '"';
   Args := Args + ' -RainmeterSkinsDir "' + SkinDir('') + '"';
-  Args := Args + ' -WallpaperMode "' + GetSelectedWallMode() + '"';
+  if IsSilentUpdate() then
+  begin
+    Args := Args + ' -Update';
+    if not RainmeterWasOpen then
+      Args := Args + ' -RainmeterWasClosed';
+    if not PearWasOpen then
+      Args := Args + ' -PearWasClosed';
+  end
+  else
+    Args := Args + ' -WallpaperMode "' + GetSelectedWallMode() + '"';
   Args := Args + ' -LaunchAll';
   if WizardIsComponentSelected('deps') then
     Args := Args + ' -InstallDeps';
@@ -458,7 +487,20 @@ begin
   if WizardIsComponentSelected('kodi\elementum') then
     Args := Args + ' -InstallElementum';
   // A silent update must not ask for administrator rights, nor turn the helper on again after the user turned it off
-  if WizardIsComponentSelected('adminhotkeys') and not (WizardSilent() and (WizardForm.PrevAppDir <> '')) then
+  if WizardIsComponentSelected('adminhotkeys') and not IsSilentUpdate() then
     Args := Args + ' -InstallAdminHotkeys';
   Result := Args;
+end;
+
+// The helper for games that run as administrator has these rights itself, so removing it takes them too
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  ResultCode: Integer;
+begin
+  if (CurUninstallStep <> usUninstall) or UninstallSilent() then Exit;
+  if not Exec('schtasks.exe', '/Query /TN "YTMusicHotkeysAdmin"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
+  if ResultCode <> 0 then Exit;
+  MsgBox(CustomMessage('UninstHotkeys'), mbInformation, MB_OK);
+  if not ShellExec('runas', ExpandConstant('{userappdata}\Rainmeter\DisableAdminGameHotkeys.cmd'), '', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    MsgBox(CustomMessage('UninstHotkeysKept'), mbInformation, MB_OK);
 end;

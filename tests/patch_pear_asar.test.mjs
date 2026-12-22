@@ -211,8 +211,32 @@ test("restore leaves an updated app alone", (t) => {
   assert.deepEqual(readAsarFiles(app.asar), appFiles("3.12.2"));
 });
 
+// What somebody has chosen in the app itself
+const OWN_OPTIONS = { tray: false, appVisible: true, startAtLogin: false, resumeOnStart: false, autoUpdates: true, language: "pl" };
+
+function writeConfig(app, config) {
+  fs.mkdirSync(path.dirname(app.config), { recursive: true });
+  fs.writeFileSync(app.config, JSON.stringify(config));
+}
+const readConfig = (app) => JSON.parse(fs.readFileSync(app.config, "utf8"));
+
+test("--keep-options: only the first setup chooses how the app starts", (t) => {
+  const app = setup(t, { current: appFiles("3.12.1") });
+  writeConfig(app, { options: OWN_OPTIONS });
+  app.run(...INSTALLER_ARGS, "--keep-options");
+  assert.deepEqual(readConfig(app).options, { ...OWN_OPTIONS, tray: true, appVisible: false, startAtLogin: true, resumeOnStart: true, autoUpdates: false });
+
+  writeConfig(app, { options: OWN_OPTIONS, plugins: { "api-server": { enabled: true, port: 1 } } });
+  app.run(...INSTALLER_ARGS, "--keep-options");
+  assert.deepEqual(readConfig(app).options, OWN_OPTIONS);
+  assert.equal(readConfig(app).plugins["api-server"].port, 26538, "what the bridge needs is always set");
+
+  app.run(...INSTALLER_ARGS);
+  assert.equal(readConfig(app).options.startAtLogin, true, "running the installer by hand sets it up again");
+});
+
 // The same two cases through the installer script that a silent widget update runs
-function runPostInstall(app) {
+function runPostInstall(app, ...extra) {
   const inside = (...p) => path.join(app.dir, ...p);
   const rainmeter = inside("Rainmeter");
   fs.mkdirSync(path.join(rainmeter, "Plugins"), { recursive: true });
@@ -224,8 +248,8 @@ function runPostInstall(app) {
     "-PatchPear", "-SkipStopProcesses",
     "-InstallRoot", inside("install"), "-RainmeterAppData", rainmeter, "-RainmeterSkinsDir", inside("skin"),
     "-PearResourcesDir", app.dir, "-PearConfigPath", app.config,
-    "-KodiAppData", inside("Kodi"), "-StartupDir", inside("Startup"),
-  ], { encoding: "utf8" });
+    "-KodiAppData", inside("Kodi"), "-StartupDir", inside("Startup"), ...extra,
+  ], { encoding: "utf8", windowsHide: true });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   return fs.readFileSync(inside("install", "logs", "install.log"), "utf8");
 }
@@ -244,4 +268,65 @@ test("installer: an unsupported app version is left alone and reported in the lo
   const log = runPostInstall(app);
   assert.deepEqual(readAsarFiles(app.asar), appFiles("3.13.0", { supported: false }));
   assert.match(log, /\[WARN\] .*3\.13\.0.*left unchanged/);
+});
+
+// A computer where the widget is installed, and stand-ins for the programs that Setup starts: each one notes its name.
+// "-Update" must stay in every run with "-LaunchAll": without it the script asks the real YouTube Music for its sign-in window.
+function installed(t) {
+  const app = setup(t, { current: patchedFiles("3.12.1"), backup: appFiles("3.12.1") });
+  const inside = (...p) => path.join(app.dir, ...p);
+  const notes = inside("started.txt");
+  const vbs = (name) => `CreateObject("Scripting.FileSystemObject").OpenTextFile("${notes}", 8, True).WriteLine "${name}"\r\n`;
+  fs.mkdirSync(inside("Rainmeter"));
+  fs.writeFileSync(inside("Rainmeter", "ytm_daemon.vbs"), vbs("YouTube Music"));
+  fs.writeFileSync(inside("Rainmeter", "ytm_pear_bridge.vbs"), vbs("bridge"));
+  fs.writeFileSync(inside("Rainmeter.cmd"), `@echo Rainmeter %*>>"${notes}"\r\n`);
+  fs.mkdirSync(inside("install"));
+  fs.copyFileSync(path.join(repoRoot, "installer", "install_kodi_stack.ps1"), inside("install", "install_kodi_stack.ps1"));
+  fs.cpSync(path.join(repoRoot, "kodi"), inside("install", "kodi"), { recursive: true });
+  writeConfig(app, { options: OWN_OPTIONS, plugins: { "api-server": { enabled: true } } });
+  const update = (...extra) => runPostInstall(app, "-Update", "-LaunchAll", "-RainmeterExe", inside("Rainmeter.cmd"),
+    "-InstallDeps", "-EnableAutostart", "-InstallKodi", "-InstallElementum", ...extra);
+  const started = () => fs.readFileSync(notes, "utf8").trim().split(/\r?\n/).map((l) => l.trim());
+  return { app, inside, update, started };
+}
+
+test("installer: a silent update brings nothing back that was removed, turned off or closed", windowsOnly, (t) => {
+  const { app, inside, update, started } = installed(t);
+  const log = update("-PearWasClosed", "-RainmeterWasClosed");
+  assert.deepEqual(started(), ["bridge"], log);
+  assert.deepEqual(readConfig(app).options, OWN_OPTIONS);
+  assert.equal(fs.existsSync(inside("Startup")), false, "the bridge was not started with Windows");
+  assert.equal(fs.existsSync(inside("Kodi")), false, "Kodi was removed");
+  assert.doesNotMatch(log, /\[WARN\]|\/WARN\]/);
+});
+
+test("installer: a silent update refreshes what is there and starts again what Setup has closed", windowsOnly, (t) => {
+  const { app, inside, update, started } = installed(t);
+  const addon = inside("Kodi", "addons", "script.ytmusictaskbar.pip");
+  const gui = inside("Kodi", "userdata", "guisettings.xml");
+  for (const dir of [inside("Startup"), addon, path.dirname(gui)]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(inside("Startup", "YTMusicPearBridge.vbs"), "old");
+  fs.writeFileSync(path.join(addon, "addon.xml"), "old");
+  fs.writeFileSync(gui, '<settings version="2"><setting id="services.esenabled">false</setting></settings>');
+  const log = update();
+  assert.deepEqual(started().filter((l) => l !== "Rainmeter" && l !== "Rainmeter !RefreshApp"),
+    ["YouTube Music", "bridge", "Rainmeter !ActivateConfig YTMusicTaskbar YTMusicTaskbar.ini"], log);
+  assert.deepEqual(readAsarFiles(app.asar), patchedFiles("3.12.1"));
+  assert.deepEqual(readConfig(app).options, OWN_OPTIONS);
+  assert.equal(fs.readFileSync(inside("Startup", "YTMusicPearBridge.vbs"), "utf8"), fs.readFileSync(inside("Rainmeter", "ytm_pear_bridge.vbs"), "utf8"));
+  assert.match(fs.readFileSync(path.join(addon, "addon.xml"), "utf8"), /id="script\.ytmusictaskbar\.pip"/);
+  assert.match(fs.readFileSync(gui, "utf8"), /esenabled">false</, "Kodi's settings are the user's own");
+  assert.deepEqual(fs.readdirSync(inside("Kodi", "addons")), ["script.ytmusictaskbar.pip"], "no other add-ons are installed");
+});
+
+test("installer: a widget that was closed stays closed after a silent update", windowsOnly, (t) => {
+  const { inside, update, started } = installed(t);
+  const skins = (active) => `\ufeff[Rainmeter]\r\nSkinPath=C:\\Skins\\\r\n\r\n[Clock]\r\nActive=1\r\n\r\n[YTMusicTaskbar]\r\nWindowX=0\r\nActive=${active}\r\nDraggable=0\r\n\r\n[YTMusicTaskbar\\Queue]\r\nActive=0\r\n`;
+  fs.writeFileSync(inside("Rainmeter", "Rainmeter.ini"), skins(0), "utf16le");
+  update("-PearWasClosed");
+  assert.equal(started().some((l) => l.includes("!ActivateConfig")), false);
+  fs.writeFileSync(inside("Rainmeter", "Rainmeter.ini"), skins(1), "utf16le");
+  update("-PearWasClosed");
+  assert.equal(started().at(-1), "Rainmeter !ActivateConfig YTMusicTaskbar YTMusicTaskbar.ini");
 });

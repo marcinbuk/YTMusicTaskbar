@@ -5,9 +5,11 @@
 //
 // Usage:
 //   node patch_pear_asar.mjs [--asar <path>] [--out <path>] [--config <path>]
-//                            [--patches <path>] [--configure-config] [--visible]
+//                            [--patches <path>] [--configure-config] [--keep-options] [--visible]
 //                            [--restore] [--force] [--check] [--quiet]
 //
+// --configure-config turns on the local API that the bridge uses, and sets how the app starts (in the background, at sign-in).
+// With --keep-options only the first setup does the second part: later the app's options are the user's own choice.
 // Exit codes: 0 = done, 1 = error, 2 = the patches do not fit this app version, nothing was changed
 // --check changes nothing: 0 = the app has exactly these patches, 3 = it has none or older ones
 
@@ -28,6 +30,7 @@ function parseArgs(argv) {
     config: "",
     patches: path.join(__dirname, "pear_asar_patches.json"),
     configureConfig: false,
+    keepOptions: false,
     visible: false,
     restore: false,
     force: false,
@@ -41,6 +44,7 @@ function parseArgs(argv) {
     else if (a === "--config" && argv[i + 1]) opts.config = argv[++i];
     else if (a === "--patches" && argv[i + 1]) opts.patches = argv[++i];
     else if (a === "--configure-config") opts.configureConfig = true;
+    else if (a === "--keep-options") opts.keepOptions = true;
     else if (a === "--visible") opts.visible = true;
     else if (a === "--restore") opts.restore = true;
     else if (a === "--force") opts.force = true;
@@ -345,12 +349,15 @@ function configurePearConfig(opts) {
       cfg = {};
     }
   }
-  cfg.options = cfg.options || {};
-  cfg.options.tray = true;
-  cfg.options.appVisible = opts.visible ? true : false;
-  cfg.options.startAtLogin = true;
-  cfg.options.resumeOnStart = true;
-  cfg.options.autoUpdates = false;
+  const keep = opts.keepOptions && cfg.plugins?.["api-server"]?.enabled === true;
+  if (!keep) {
+    cfg.options = cfg.options || {};
+    cfg.options.tray = true;
+    cfg.options.appVisible = opts.visible ? true : false;
+    cfg.options.startAtLogin = true;
+    cfg.options.resumeOnStart = true;
+    cfg.options.autoUpdates = false;
+  }
 
   cfg.plugins = cfg.plugins || {};
   cfg.plugins["api-server"] = {
@@ -366,7 +373,7 @@ function configurePearConfig(opts) {
   };
 
   fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, "\t"), "utf8");
-  log(opts, `Configured Pear Desktop config: ${cfgPath} (api-server=127.0.0.1:26538, appVisible=${cfg.options.appVisible})`);
+  log(opts, `Configured Pear Desktop config: ${cfgPath} (api-server=127.0.0.1:26538, ${keep ? "options kept" : `appVisible=${cfg.options.appVisible}`})`);
 }
 
 function main() {

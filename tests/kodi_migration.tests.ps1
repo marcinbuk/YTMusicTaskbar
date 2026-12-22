@@ -261,6 +261,37 @@ try {
     Assert-True (Test-Path (Join-Path $k4 "userdata\guisettings.xml")) "fresh install creates guisettings.xml"
 
     # =========================================================================
+    Write-Host "=== Silent update of the widget: nobody has chosen anything ==="
+    # =========================================================================
+    $guiOff = "<settings version=`"2`">`r`n    <setting id=`"services.esenabled`">false</setting>`r`n    <setting id=`"addons.unknownsources`">false</setting>`r`n</settings>`r`n"
+    $gui4 = Join-Path $k4 "userdata\guisettings.xml"
+    $db4 = Join-Path $k4 "userdata\Database\Addons33.db"
+    [IO.File]::WriteAllText($gui4, $guiOff)
+    [IO.File]::WriteAllText((Join-Path $k4 "addons\script.ytmusictaskbar.pip\addon.xml"), "old")
+    New-AddonsDb -DbPath $db4 -Entries @("script.ytmusictaskbar.pip:0", "plugin.video.elementum:0")
+    $silent = @{ Update = $true; InstallPiP = $true; InstallElementum = $true; KodiPayloadDir = $kodiPayload; NodeExe = $NodeExe }
+    & $installer @silent -KodiAppData $k4 | Out-Null
+    Assert-Eq $LASTEXITCODE 0 "silent update exits 0"
+    Assert-True ([IO.File]::ReadAllText((Join-Path $k4 "addons\script.ytmusictaskbar.pip\addon.xml")) -match 'id="script\.ytmusictaskbar\.pip"') "silent update refreshes the PiP add-on"
+    Assert-Eq ([IO.File]::ReadAllText($gui4)) $guiOff "silent update leaves guisettings.xml alone"
+    Assert-Eq (@(Get-AddonsDbRows $db4 | ForEach-Object { $_ } | Where-Object { [int]$_.enabled -ne 0 }).Count) 0 "silent update does not enable add-ons that were disabled"
+    Assert-Eq (@(Get-ChildItem (Join-Path $k4 "addons")).Count) 1 "silent update installs no other add-ons"
+
+    Remove-Item -Recurse -Force (Join-Path $k4 "addons\script.ytmusictaskbar.pip")
+    & $installer @silent -KodiAppData $k4 | Out-Null
+    Assert-Eq (@(Get-ChildItem (Join-Path $k4 "addons")).Count) 0 "silent update leaves out a PiP add-on that was removed"
+    & $installer @silent -KodiAppData (Join-Path $tmp "case5_no_kodi") | Out-Null
+    Assert-True (-not (Test-Path (Join-Path $tmp "case5_no_kodi"))) "silent update creates no Kodi folder"
+
+    $k6 = Join-Path $tmp "case6_silent_migration"
+    New-Item -ItemType Directory -Force -Path (Join-Path $k6 "addons\script.obrazwobrazie") | Out-Null
+    [IO.File]::WriteAllText((Join-Path $k6 "addons\script.obrazwobrazie\addon.xml"), '<addon id="script.obrazwobrazie" version="3.9.0"/>')
+    New-AddonsDb -DbPath (Join-Path $k6 "userdata\Database\Addons33.db") -Entries @("script.obrazwobrazie:1")
+    & $installer @silent -KodiAppData $k6 | Out-Null
+    $rows6 = Get-AddonsDbRows (Join-Path $k6 "userdata\Database\Addons33.db")
+    Assert-Eq "$($rows6.Count) $($rows6[0].addonID) $($rows6[0].enabled) $(Test-Path (Join-Path $k6 'addons\script.obrazwobrazie'))" "1 script.ytmusictaskbar.pip 1 False" "silent update still moves the old add-on to its new name"
+
+    # =========================================================================
     Write-Host "=== 5. Kodi Python runtime migration (common.py, keymap.py, pip_service.py) ==="
     # =========================================================================
     $pyTest = @'

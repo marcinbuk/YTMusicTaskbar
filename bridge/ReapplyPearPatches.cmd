@@ -37,7 +37,7 @@ powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='no
 timeout /t 2 /nobreak >nul
 
 echo [2/4] Applying Pear Desktop patches ^(background launch, API, playlists, shuffle^)...
-"%NODE%" "%PATCHER%" --configure-config --force
+"%NODE%" "%PATCHER%" --configure-config --keep-options --force
 rem Exit code 2: this YouTube Music version is not supported yet and was left unchanged, so just start it again
 if errorlevel 2 (
   echo.

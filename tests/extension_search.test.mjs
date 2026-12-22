@@ -20,9 +20,10 @@ const page = read("injected.js");
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
 const tab = (url, frameId = 0) => ({ sender: { url, frameId } });
-function pickPort({ ports, entry = null, site = "" }) {
+function pickPort({ ports, entry = null, site = "", off = [] }) {
   const code = `${cut(sw, "  const Q_HOSTS = {", "  function qSendSite(")}\nreturn qPickSearchPort();`;
-  return new Function("ports", "qPickEntry", "qCurSite", code)(new Map(ports.map((p, i) => [String(i), p])), () => entry, site);
+  const byId = new Map(ports.map((p, i) => [String(i), p]));
+  return new Function("ports", "qPickEntry", "qCurSite", "siteIsOff", code)(byId, () => entry, site, (name) => off.includes(name));
 }
 
 test("a tab that plays nothing still answers a search", () => {
@@ -35,10 +36,11 @@ test("a tab that plays nothing still answers a search", () => {
   assert.equal(pickPort({ ports: [netflix, embed] }), null, "a player embedded in another page cannot search");
   const playing = tab("https://www.youtube.com/watch?v=1");
   assert.equal(pickPort({ ports: [sc, playing], entry: { port: playing, site: "YouTube" }, site: "SoundCloud" }), playing, "the playing tab comes first");
+  assert.equal(pickPort({ ports: [sc, tw], site: "SoundCloud", off: ["SoundCloud"] }), tw, "a site that is turned off is not searched");
 });
 
 test("the background script and the page script can search the same sites", () => {
-  const hosts = new Function(`${cut(sw, "  const Q_HOSTS = {", "  let qSearchFrom")}\nreturn Q_HOSTS;`)();
+  const hosts = new Function(`${cut(sw, "  const Q_HOSTS = {", "  function qPortSite(")}\nreturn Q_HOSTS;`)();
   const inPage = [...cut(page, "async function _wnpSiteSearch(", "async function _wnpSiteSearchPlay(").matchAll(/"([\w.]+)"===h/g)].map((m) => m[1]);
   assert.deepEqual(Object.keys(hosts).sort(), inPage.sort());
   const names = new Function(`${cut(sw, "  const Q_SITES = new Set(", "\n")}\nreturn Q_SITES;`)();
@@ -82,4 +84,49 @@ test("Twitch: the exact name comes first, then live channels by viewers, then th
   // When Twitch changes its search again, say "failed" rather than "no results"
   const changed = await run(json(200, { errors: [{ message: "cannot select field" }], data: null }));
   assert.equal(changed.err, true);
+});
+
+test("Kick: a refused search is a failure unless the name itself is a channel", async () => {
+  const run = (search, channel) => {
+    const code = `${cut(page, "async function _kickSearchChannels(", "async function _wnpSiteSearch(")};return _kickSearchChannels;`;
+    const fetch = async (url) => (url.includes("/api/search") ? search : channel);
+    return new Function("fetch", "_ytCleanTxt", "_wnpFmtViewers", code)(fetch, (s) => String(s || "").trim(), String)("someone");
+  };
+  const blocked = await run(json(403, {}), json(403, {}));
+  assert.deepEqual([blocked.err, blocked.items.length], [true, 0]);
+  const known = await run(json(403, {}), json(200, { slug: "someone", user: { username: "Someone" } }));
+  assert.deepEqual([known.err, known.items.map((x) => x.title)], [false, ["Someone"]]);
+  const nobody = await run(json(200, { channels: [] }), json(404, {}));
+  assert.deepEqual([nobody.err, nobody.items.length], [false, 0]);
+});
+
+test("the rows of a search survive the page load that playing one of them causes", async () => {
+  const saved = new Map();
+  const sessionStorage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) };
+  const load = (storage) => {
+    const code = `${cut(page, "const _wnpSearchStore=new Map(", "async function _ytSearchVideos(")};return {keep:_wnpStoreSearch,rows:s=>_wnpSearchStore.get(s)};`;
+    return new Function("sessionStorage", code)(storage);
+  };
+  const before = load(sessionStorage);
+  for (let seq = 1; seq <= 6; seq++) before.keep(seq, [{ kind: "ytm", vid: `song${seq}` }]);
+  const after = load(sessionStorage);
+  assert.deepEqual(after.rows(6), [{ kind: "ytm", vid: "song6" }]);
+  assert.equal(after.rows(1), undefined, "only the last few");
+  saved.set("wnp-search", "{broken");
+  assert.equal(load(sessionStorage).rows(6), undefined);
+  const blocked = load({ getItem() { throw new Error("blocked"); }, setItem() { throw new Error("blocked"); } });
+  blocked.keep(1, [{ kind: "yt", vid: "a" }]);
+  assert.deepEqual(blocked.rows(1), [{ kind: "yt", vid: "a" }], "a page that forbids storage still works");
+});
+
+test("Spotify: of liked songs with the same name only the one that plays is marked", async () => {
+  const liked = [["spotify:track:a", "Home"], ["spotify:track:b", "Home"], ["spotify:track:c", "Other"]].map(([uri, title]) => ({ uri, title, artist: "X" }));
+  const marked = async (uri, title) => {
+    const code = `let _ytLikedCache={ts:Date.now(),items:liked};${cut(page, "async function _spGetLiked(", "async function _spPlayLiked(")};return _spGetLiked();`;
+    const Se = () => ({ PlayerAPI: { _state: { item: { uri } } } });
+    const items = await new Function("Se", "fe", "liked", code)(Se, { info: { title: () => title } }, liked);
+    return items.map((x) => x.sel);
+  };
+  assert.deepEqual(await marked("spotify:track:b", "Home"), [false, true, false]);
+  assert.deepEqual(await marked("spotify:track:z", "Other"), [false, false, true], "another copy of a liked song is found by its name");
 });

@@ -579,6 +579,20 @@
     }
   }
 
+  function siteIsOff(name) {
+    return Boolean(name) && (currentSettings.disabledSites || []).includes(name);
+  }
+
+  // The popup turned a site off: its player leaves the widget at once, not when the tab is closed
+  function dropTurnedOffPlayers() {
+    const off = [...players].filter(([, pl]) => siteIsOff(pl.name));
+    if (off.length === 0) return;
+    for (const [id] of off) players.delete(id);
+    recomputeActivePlayer();
+    broadcastUpdate(null, {});
+    qForgetGoneSite();
+  }
+
   function onPortMessage(msg, port) {
     switch (msg.event) {
       case "ytmQueue":
@@ -605,6 +619,8 @@
       case "player": {
         if (!msg.player || Object.keys(msg.player).length === 0) break;
         const prev = players.get(port.name);
+        // The first message of a player names its site. Without a name it is a late change of a player that is gone.
+        if (siteIsOff(msg.player.name) || (!prev && msg.player.name === undefined)) break;
         const wasPlaying = Boolean(
           prev && prev.state === StateMode.PLAYING && (prev.volume ?? 100) > 0 && (prev.title || "").length > 0
         );
@@ -690,12 +706,7 @@
           }
           recomputeActivePlayer();
           broadcastUpdate(null, {});
-          if (players.size === 0) {
-            qSend([]);
-            plSend([], true);
-            likedSend([], true);
-            qSendSite("");
-          }
+          qForgetGoneSite();
         }, 5000)
       );
     });
@@ -736,6 +747,7 @@
             for (const p of ports.values()) {
               try { p.postMessage({ event: "settingsUpdated", settings: currentSettings }); } catch {}
             }
+            dropTurnedOffPlayers();
             sendResponse({ ok: true });
             break;
           case "setColorScheme":
@@ -1129,11 +1141,28 @@
     "www.twitch.tv": "Twitch",
     "kick.com": "Kick",
   };
-  let qSearchFrom = { seq: 0, port: null };
 
   function qPortSite(port) {
     if (port.sender?.frameId) return "";
-    try { return Q_HOSTS[new URL(port.sender?.url || "").hostname] || ""; } catch { return ""; }
+    let site = "";
+    try { site = Q_HOSTS[new URL(port.sender?.url || "").hostname] || ""; } catch {}
+    return siteIsOff(site) ? "" : site;
+  }
+
+  function qSiteHasTab(site) {
+    return [...ports.values()].some((port) => qPortSite(port) === site);
+  }
+
+  // The lists in the widget belong to one site and go away with its last tab
+  function qForgetGoneSite() {
+    if (players.size > 0) {
+      if (!qCurSite || qSiteHasTab(qCurSite)) return;
+      if ([...players.values()].some((pl) => pl.name === qCurSite)) return;
+    }
+    qSend([]);
+    plSend([], true);
+    likedSend([], true);
+    qSendSite("");
   }
 
   // Search needs no playback, so an open tab of a searchable site will do: first the site the widget shows, then any other.
@@ -1147,6 +1176,38 @@
       if (site && !other) other = port;
     }
     return other || e?.port || null;
+  }
+
+  // Only the tab that ran a search knows its rows. It is remembered by tab and frame: its port is replaced
+  // every few minutes and with every page load.
+  const SEARCH_LIMIT_MS = 15000;
+  let qSearchFrom = { seq: 0 };
+  let qSearchTimer = 0;
+
+  function qSearchTabPort() {
+    for (const port of ports.values()) {
+      const from = port.sender;
+      if (from?.tab?.id === qSearchFrom.tabId && (from?.frameId || 0) === qSearchFrom.frameId) return port;
+    }
+    return null;
+  }
+
+  function qSearch(seq, query) {
+    const port = query ? qPickSearchPort() : null;
+    clearTimeout(qSearchTimer);
+    qSearchFrom = { seq, tabId: port?.sender?.tab?.id, frameId: port?.sender?.frameId || 0, open: true };
+    const failed = () => searchOnMsg("", seq, null, true);
+    if (!port) return failed();
+    try { port.postMessage({ event: "search", seq, query }); } catch { return failed(); }
+    qSearchTimer = setTimeout(failed, SEARCH_LIMIT_MS); // a tab that hangs or sleeps never answers
+  }
+
+  function qPlaySearchRow(seq, idx, tries = 4) {
+    const port = qSearchFrom.seq === seq ? qSearchTabPort() : qPickSearchPort();
+    try {
+      if (port) return port.postMessage({ event: "searchPlay", seq, idx });
+    } catch {}
+    if (tries > 0) setTimeout(() => qPlaySearchRow(seq, idx, tries - 1), 700); // its port is being replaced
   }
 
   function qSendSite(site) {
@@ -1195,17 +1256,25 @@
     }
   }
 
-  function qOnMsg(portId, items, site) {
+  // Which tab may fill the lists: the one the widget plays. With none, the site that is shown keeps its place
+  // while one of its tabs is open: another idle tab must not take it over and end a search being typed.
+  function qTakesList(portId, site) {
+    if (siteIsOff(site)) return false;
     const entry = qPickEntry();
-    if (entry && entry.id !== portId && Q_SITES.has(entry.site)) return;
+    if (entry?.id === portId) return true;
+    if (entry && Q_SITES.has(entry.site)) return false;
+    return !site || !qCurSite || site === qCurSite || !qSiteHasTab(qCurSite);
+  }
+
+  function qOnMsg(portId, items, site) {
+    if (!qTakesList(portId, site)) return;
     const s = site || players.get(portId)?.name || qCurSite;
     if (s) qSendSite(s);
     qSend(items);
   }
 
   function plOnMsg(portId, items, site) {
-    const entry = qPickEntry();
-    if (entry && entry.id !== portId && Q_SITES.has(entry.site)) return;
+    if (!qTakesList(portId, site)) return;
     const s = site || players.get(portId)?.name || qCurSite;
     if (s) qSendSite(s);
     if (Array.isArray(items) && items.length > 0) {
@@ -1216,8 +1285,7 @@
   }
 
   function likedOnMsg(portId, items, site) {
-    const entry = qPickEntry();
-    if (entry && entry.id !== portId && Q_SITES.has(entry.site)) return;
+    if (!qTakesList(portId, site)) return;
     const s = site || players.get(portId)?.name || qCurSite;
     if (s) qSendSite(s);
     likedInFlight = 0;
@@ -1229,6 +1297,9 @@
   }
 
   function searchOnMsg(portId, seq, items, err, label) {
+    if (seq !== qSearchFrom.seq || !qSearchFrom.open) return; // a newer search, or this one was already given up
+    qSearchFrom.open = false;
+    clearTimeout(qSearchTimer);
     if (!qw || qw.readyState !== WebSocket.OPEN) return;
     if (err || !Array.isArray(items)) {
       try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
@@ -1443,30 +1514,10 @@
           }
         } else if (cmd.startsWith("SEARCH ")) {
           const m = cmd.match(/^SEARCH\s+(\d+)\s+(.+)$/);
-          if (m) {
-            const seq = parseInt(m[1], 10);
-            const query = m[2].trim();
-            const p = qPickSearchPort();
-            qSearchFrom = { seq, port: p };
-            if (p && query) {
-              try { p.postMessage({ event: "search", seq, query }); } catch {
-                try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
-              }
-            } else {
-              try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
-            }
-          }
+          if (m) qSearch(parseInt(m[1], 10), m[2].trim());
         } else if (cmd.startsWith("SEARCHPLAY ")) {
           const m = cmd.match(/^SEARCHPLAY\s+(\d+)\s+(\d+)$/);
-          if (m) {
-            const seq = parseInt(m[1], 10);
-            // only the tab that ran this search knows its results
-            const same = qSearchFrom.seq === seq && [...ports.values()].includes(qSearchFrom.port);
-            const p = same ? qSearchFrom.port : qPickSearchPort();
-            if (p) {
-              try { p.postMessage({ event: "searchPlay", seq, idx: parseInt(m[2], 10) }); } catch {}
-            }
-          }
+          if (m) qPlaySearchRow(parseInt(m[1], 10), parseInt(m[2], 10));
         } else if (cmd.startsWith("VIEWX ")) {
           const parts = cmd.slice(6).trim().split(/\s+/);
           const mode = parseInt(parts[0], 10);

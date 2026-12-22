@@ -66,18 +66,47 @@ static const char* next_cmd(SOCKET s) {
   return buf;
 }
 
-/* "<verb> <number of the current search> <rest>" */
-static int is_cmd(const char* got, const char* verb, const char* rest) {
+/* "<verb> <number of the search> <rest>" */
+static int is_cmd_of(int nr, const char* got, const char* verb, const char* rest) {
   char want[256];
   int k = append_a(want, 0, 256, verb);
   k = append_a(want, k, 256, " ");
-  k += int_to_ascii(g_sSeq, want + k);
+  k += int_to_ascii(nr, want + k);
   want[k] = 0;
   k = append_a(want, k, 256, " ");
   append_a(want, k, 256, rest);
   int i = 0;
   while (got[i] && got[i] == want[i]) i++;
   return got[i] == want[i];
+}
+
+static int is_cmd(const char* got, const char* verb, const char* rest) {
+  return is_cmd_of(g_sSeq, got, verb, rest);
+}
+
+static void drop(QueueChannel* ch, SOCKET* far) {
+  SOCKET s = ch->clientSock;
+  EnterCriticalSection(&g_cs);
+  channel_closed_locked(ch);
+  LeaveCriticalSection(&g_cs);
+  closesocket(s);
+  closesocket(*far);
+}
+
+/* The far end connects again and gets the "GET" that every connection starts with */
+static int reconnect(QueueChannel* ch, SOCKET* far) {
+  connect_pair(ch, far);
+  EnterCriticalSection(&g_cs);
+  channel_opened_locked(ch);
+  LeaveCriticalSection(&g_cs);
+  const char* got = next_cmd(*far);
+  return got[0] == 'G' && got[1] == 'E' && got[2] == 'T' && !got[3];
+}
+
+static double value(int kind, int row) {
+  t_measure.kind = kind;
+  t_measure.row = row;
+  return Update(&t_measure);
 }
 
 static void type_text(const WCHAR* s) {
@@ -176,6 +205,75 @@ void __stdcall test_main(void) {
   next_cmd(t_bridge);
   answer(&g_pearCh, g_sSeq, " ERR\n");
   check(wcs_ieq(header(), L"Search failed") && next_cmd(t_bridge)[0] == 0 && next_cmd(t_browser)[0] == 0, "a refusal from the bridge is shown and not passed on");
+
+  /* Whose results are on the screen */
+  g_isPearActive = 0;
+  type_text(L"supersonic");
+  next_cmd(t_browser);
+  answer(&g_brCh, g_sSeq, " ERR\n");
+  next_cmd(t_bridge);
+  answer(&g_pearCh, g_sSeq, " NEW" TWO_SONGS);
+  old = g_sSeq;
+  type_text(L"oasis");
+  next_cmd(t_browser);
+  check(wcs_ieq(header(), L"Searching\u2026") && results()->count == 2, "the old results stay until the next ones arrive");
+  check(play(1) && is_cmd_of(old, next_cmd(t_bridge), "SEARCHPLAY", "1"), "a click on an old result goes to the player that found it");
+  check(next_cmd(t_browser)[0] == 0, "and not to the one that is searching now");
+  answer(&g_brCh, g_sSeq, " NEW YouTube" TWO_SONGS);
+
+  /* Lost and new connections */
+  drop(&g_pearCh, &t_bridge);
+  check(results()->count == 2 && wcs_ieq(header(), L"YouTube"), "the bridge restarts: results from the browser stay");
+  check(reconnect(&g_pearCh, &t_bridge) && next_cmd(t_bridge)[0] == 0, "and nothing is searched again");
+  type_text(L"supersonic");
+  next_cmd(t_browser);
+  answer(&g_brCh, g_sSeq, " ERR\n");
+  next_cmd(t_bridge);
+  answer(&g_pearCh, g_sSeq, " NEW" TWO_SONGS);
+  drop(&g_pearCh, &t_bridge);
+  check(results()->count == 0 && wcs_ieq(header(), L"Disconnected"), "results from YouTube Music go away with the bridge");
+  check(reconnect(&g_pearCh, &t_bridge) && is_cmd(next_cmd(t_bridge), "SEARCH", "supersonic"), "and the bridge is asked again when it is back");
+  answer(&g_pearCh, g_sSeq, " NEW" TWO_SONGS);
+  check(results()->count == 2 && wcs_ieq(header(), L"YouTube Music"), "so the popup does not stay on 'Searching'");
+
+  /* Twitch and Kick: the field looks for channels */
+  wcs_copy(g_srcCurName, 40, L"Twitch");
+  wcs_copy(g_brCh.siteName, 40, L"Twitch");
+  type_text(L"gorgc");
+  next_cmd(t_browser);
+  answer(&g_brCh, g_sSeq, " ERR\n");
+  check(next_cmd(t_bridge)[0] == 0 && wcs_ieq(header(), L"Search failed"), "a failed channel search does not turn into songs");
+  drop(&g_brCh, &t_browser);
+  type_text(L"gorgc2");
+  check(next_cmd(t_bridge)[0] == 0 && wcs_ieq(header(), L"Disconnected"), "nor does one without the browser");
+  check(reconnect(&g_brCh, &t_browser) && is_cmd(next_cmd(t_browser), "SEARCH", "gorgc2"), "the browser is asked once it is back");
+  EnterCriticalSection(&g_cs);
+  search_reset_locked();
+  LeaveCriticalSection(&g_cs);
+
+  g_brCh.count = 0;
+  wcs_copy(g_brCh.siteName, 40, L"Twitch");
+  value(MK_HEADER, 0);
+  check(wcs_ieq(t_measure.strBuf, L"No live channels"), "an empty channel list is not called a queue");
+
+  /* The marked row and the progress line under it */
+#define SAME_NAME "QUEUE\n0\t0\t3:20\tIntro\tA\t\n1\t1\t4:01\tHome\tB\t\n2\t0\t3:00\tOutro\tC\t\n3\t1\t3:33\tHome\tD\t"
+  wcs_copy(g_srcCurName, 40, L"Spotify");
+  wcs_copy(g_brCh.siteName, 40, L"Spotify");
+  parse_queue_payload(&g_brCh, SAME_NAME, str_len(SAME_NAME));
+  g_brCh.offset = 0;
+  check(value(MK_ROW_ACTIVE, 1) == 1.0 && value(MK_ROW_ACTIVE, 3) == 0.0, "of two songs with the same name one is marked");
+  check(value(MK_LIST_SHOWN, 0) == 1.0, "the list is from the player in the widget: its progress may be shown");
+  wcs_copy(g_srcCurName, 40, L"YouTube");
+  check(value(MK_LIST_SHOWN, 0) == 0.0, "another tab is in the widget: no progress line");
+  EnterCriticalSection(&g_cs);
+  open_xview_locked(XV_HISTORY);
+  LeaveCriticalSection(&g_cs);
+  next_cmd(t_bridge);
+  check(value(MK_LIST_SHOWN, 0) == 0.0, "nor in 'Recently played', which belongs to YouTube Music");
+  g_isPearActive = 1;
+  check(value(MK_LIST_SHOWN, 0) == 1.0, "with YouTube Music in the widget it is back");
+  g_xView = XV_NONE;
 
   g_isPearActive = 0;
   wcs_copy(g_srcCurName, 40, L"Kodi");

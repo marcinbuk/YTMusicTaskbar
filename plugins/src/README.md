@@ -8,7 +8,7 @@ The DLL names carry a number because Rainmeter locks a loaded DLL. The current n
 
 | `version.json` key | Binary | Source File | Purpose |
 |---|---|---|---|
-| `queuePlugin` | `plugins/YTMQueue26.dll` | `YTMQueue.c` | Queue (drag and drop to reorder), playlists, liked songs, multi-service search, history & Kodi popup WebSocket bridge (`127.0.0.1:8975` / `8976`) |
+| `queuePlugin` | `plugins/YTMQueue27.dll` | `YTMQueue.c` | Queue (drag and drop to reorder), playlists, liked songs, multi-service search, history & Kodi popup WebSocket bridge (`127.0.0.1:8975` / `8976`) |
 | `wallPlugin` | `plugins/YTMWall8.dll` | `YTMWall.c` | Desktop wallpaper from the current song cover or video thumbnail (`Ambient` / `Center` / `Fill`); restores the wallpaper that was set right before playback when paused |
 | `topPlugin` | `plugins/TaskbarTop7.dll` | `TaskbarTop.c` | Keeps taskbar widget positioned cleanly above Windows 11 taskbar, hides during fullscreen games/videos (while staying visible during screen recording / capture overlays) |
 | `keySkipPlugin` | `plugins/YTMKeySkip2.dll` | `YTMKeySkip.c` | Global Previous/Next track hotkeys (`PGUP`/`PGDN`) |
@@ -61,7 +61,7 @@ To try a change without replacing the shipped DLLs, add `-OutDir $env:TEMP\ytm-b
 
 Rainmeter keeps a loaded DLL locked, so a changed plugin gets a new number:
 
-1. Change its name under `components` in `version.json` (for example `YTMQueue26.dll` → `YTMQueue27.dll`).
+1. Change its name under `components` in `version.json` (for example `YTMQueue27.dll` → `YTMQueue28.dll`).
 2. Build it with `build_plugins.ps1`; the new DLL takes the new name.
 3. Use the new name in every `Plugin=` line under `skin/`, also in `skin/@Resources/Sources.inc`, and delete the old DLL from `plugins/`.
 4. Add the old name to `[InstallDelete]` in `installer/YTMusicTaskbar.iss`.

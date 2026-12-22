@@ -382,7 +382,8 @@ static int g_sSeq = 0;     /* numer ostatniej zmiany tekstu */
 static int g_sSentSeq = 0; /* request sent to the bridge */
 static int g_sDoneSeq = 0; /* request that received a response */
 static int g_sErr = 0;
-static QueueChannel* g_sChan = (QueueChannel*)0;
+static QueueChannel* g_sChan = (QueueChannel*)0;     /* asked for the current text */
+static QueueChannel* g_sDoneChan = (QueueChannel*)0; /* gave the results in the list, which may belong to the text before */
 static int g_hiRow = -1;   /* list row highlighted with the arrow keys */
 static int g_hiVis = -1;   /* ... and its row in the popup */
 static KbHook g_kb[4];
@@ -1050,20 +1051,29 @@ static int is_kodi_name(const WCHAR* n) {
   return wcs_istartswith(n, L"Kodi");
 }
 
+/* On these sites the search field looks for channels, so songs from YouTube Music are no answer */
+static int is_channel_site(const WCHAR* n) {
+  return wcs_ieq(n, L"Twitch") || wcs_ieq(n, L"Kick");
+}
+
 static QueueChannel* active_search_channel_locked(void) {
   if (g_isPearActive) {
     if (g_pearCh.connected) return &g_pearCh;
     if (g_brCh.connected) return &g_brCh;
     return &g_pearCh;
   }
-  if (!is_kodi_name(g_srcCurName) && g_brCh.connected) return &g_brCh;
+  if (!is_kodi_name(g_srcCurName) && (g_brCh.connected || is_channel_site(g_srcCurName))) return &g_brCh;
   return &g_pearCh;
+}
+
+static QueueChannel* search_channel_locked(void) {
+  return g_sChan ? g_sChan : active_search_channel_locked();
 }
 
 static void get_view(ViewRef* v) {
   if (g_xView >= XV_HISTORY && g_xView <= XV_PICKER) {
     ExtraView* x = &g_xv[g_xView - XV_HISTORY];
-    v->q = (g_xView == XV_SEARCH) ? (g_sChan ? g_sChan : active_search_channel_locked()) : &g_pearCh;
+    v->q = (g_xView != XV_SEARCH) ? &g_pearCh : g_sDoneChan ? g_sDoneChan : search_channel_locked();
     v->xv = x;
     v->arr = x->items;
     v->cnt = x->count;
@@ -1130,6 +1140,12 @@ static void clear_xv(ExtraView* x) {
   x->sub[0] = 0;
 }
 
+static void clear_results_locked(void) {
+  clear_xv(&g_xv[XV_SEARCH - XV_HISTORY]);
+  g_sDoneSeq = 0;
+  g_sDoneChan = (QueueChannel*)0;
+}
+
 static void open_xview_locked(int mode) {
   g_xView = mode;
   if (mode < XV_HISTORY || mode > XV_PICKER) { g_xView = XV_NONE; return; }
@@ -1144,8 +1160,50 @@ static void search_reset_locked(void) {
   g_sSeq++;
   g_sErr = 0;
   g_sChan = (QueueChannel*)0;
-  clear_xv(&g_xv[XV_SEARCH - XV_HISTORY]);
+  clear_results_locked();
   if (g_xView == XV_SEARCH) g_xView = XV_NONE;
+}
+
+static void channel_opened_locked(QueueChannel* ch) {
+  ws_send_text(ch->clientSock, "GET"); /* the current queue */
+  if (ch->isPear) g_stateResend = 1;
+  if (g_xView == XV_SEARCH) {
+    /* An answer that was lost with the old connection does not come by itself */
+    if (search_pending() && search_channel_locked() == ch) send_search_to_locked(ch);
+  } else if (ch->isPear) {
+    request_xview_locked();
+  }
+}
+
+static void channel_closed_locked(QueueChannel* ch) {
+  ch->clientSock = INVALID_SOCKET;
+  ch->connected = 0;
+  ch->count = 0;
+  ch->selectedPos = -1;
+  ch->offset = 0;
+  ch->likedCount = 0;
+  ch->likedSelectedPos = -1;
+  ch->likedOffset = 0;
+  ch->likedLoaded = 0;
+  ch->viewMode = 0;
+  ch->loadingUntilMs = 0;
+  ch->plCount = 0;
+  ch->plOffset = 0;
+  wcs_copy(ch->tab2Label, 32, L"YouTube");
+  ch->siteName[0] = 0;
+  if (g_sDoneChan == ch) clear_results_locked();
+  if (ch->isPear) {
+    clear_xv(&g_xv[0]); /* Recently played */
+    clear_xv(&g_xv[XV_PICKER - XV_HISTORY]);
+    g_sleepMode = 0;
+    g_noteUntilMs = 0;
+  } else {
+    g_pipActive = 0;
+    if (g_sChan == ch) {
+      g_sChan = (QueueChannel*)0;
+      if (g_xView == XV_SEARCH) g_xView = XV_NONE;
+    }
+  }
 }
 
 static void parse_search_frame(QueueChannel* ch, const char* data, int len) {
@@ -1164,7 +1222,8 @@ static void parse_search_frame(QueueChannel* ch, const char* data, int len) {
   EnterCriticalSection(&g_cs);
   int stale = (seq != g_sSeq || (g_sChan && ch != g_sChan));
   /* The browser could not search (no such tab, a site without search): ask YouTube Music instead of showing an error */
-  int moved = (!stale && isErr && ch == &g_brCh && g_pearCh.clientSock != INVALID_SOCKET) ? 1 : 0;
+  int moved = (!stale && isErr && ch == &g_brCh && g_pearCh.clientSock != INVALID_SOCKET &&
+               !is_channel_site(g_srcCurName) && !is_channel_site(g_brCh.siteName)) ? 1 : 0;
   if (moved) send_search_to_locked(&g_pearCh);
   LeaveCriticalSection(&g_cs);
   if (stale || moved) return; /* the user has already entered something else, or the bridge will answer */
@@ -1178,6 +1237,7 @@ static void parse_search_frame(QueueChannel* ch, const char* data, int len) {
   if (!x->sub[0] && ch == &g_pearCh && !g_isPearActive) wcs_copy(x->sub, STR_CAP, L"YouTube Music"); /* the results are not from the player shown in the widget */
   x->loaded = 1;
   g_sDoneSeq = seq;
+  g_sDoneChan = ch;
   g_sErr = isErr;
   LeaveCriticalSection(&g_cs);
 }
@@ -1446,17 +1506,8 @@ static void handle_client(QueueChannel* ch, SOCKET c) {
   ch->connected = 1;
   LeaveCriticalSection(&g_cs);
 
-  /* Immediately request current queue */
   EnterCriticalSection(&g_cs);
-  if (ch->clientSock == c) {
-    ws_send_text(ch->clientSock, "GET");
-    if (ch->isPear) {
-      g_stateResend = 1;
-      if (g_xView != XV_SEARCH || g_isPearActive) request_xview_locked();
-    } else if (g_xView == XV_SEARCH && g_sLen > 0 && !g_isPearActive) {
-      send_search_locked();
-    }
-  }
+  if (ch->clientSock == c) channel_opened_locked(ch);
   LeaveCriticalSection(&g_cs);
 
   /* Read WebSocket frames */
@@ -1576,37 +1627,7 @@ static void handle_client(QueueChannel* ch, SOCKET c) {
   }
 
   EnterCriticalSection(&g_cs);
-  if (ch->clientSock == c) {
-    ch->clientSock = INVALID_SOCKET;
-    ch->connected = 0;
-    ch->count = 0;
-    ch->selectedPos = -1;
-    ch->offset = 0;
-    ch->likedCount = 0;
-    ch->likedSelectedPos = -1;
-    ch->likedOffset = 0;
-    ch->likedLoaded = 0;
-    ch->viewMode = 0;
-    ch->loadingUntilMs = 0;
-    ch->plCount = 0;
-    ch->plOffset = 0;
-    wcs_copy(ch->tab2Label, 32, L"YouTube");
-    ch->siteName[0] = 0;
-    if (!ch->isPear) {
-      g_pipActive = 0;
-      if (g_sChan == ch) {
-        g_sChan = (QueueChannel*)0;
-        clear_xv(&g_xv[XV_SEARCH - XV_HISTORY]);
-        g_sDoneSeq = 0;
-        if (g_xView == XV_SEARCH) g_xView = XV_NONE;
-      }
-    } else {
-      for (int i = 0; i < 3; i++) clear_xv(&g_xv[i]);
-      g_sDoneSeq = 0;
-      g_sleepMode = 0;
-      g_noteUntilMs = 0;
-    }
-  }
+  if (ch->clientSock == c) channel_closed_locked(ch);
   LeaveCriticalSection(&g_cs);
 }
 
@@ -1846,7 +1867,8 @@ enum MeasureKind {
   MK_SRC_COLOR,
   MK_SRC_MENU,
   MK_NOTE,
-  MK_QUEUE_MANAGE
+  MK_QUEUE_MANAGE,
+  MK_LIST_SHOWN
 };
 
 typedef struct {
@@ -2260,13 +2282,13 @@ static void search_changed_locked(HWND hwnd) {
   g_sErr = 0;
   if (g_sLen > 0) {
     if (g_xView != XV_SEARCH) {
-      clear_xv(&g_xv[XV_SEARCH - XV_HISTORY]);
+      clear_results_locked();
       g_xView = XV_SEARCH;
     }
     if (hwnd) SetTimer(hwnd, KB_TIMER_ID, KB_DEBOUNCE_MS, (void*)0);
   } else {
     if (hwnd) KillTimer(hwnd, KB_TIMER_ID);
-    clear_xv(&g_xv[XV_SEARCH - XV_HISTORY]);
+    clear_results_locked();
     if (g_xView == XV_SEARCH) g_xView = XV_NONE;
   }
 }
@@ -2621,7 +2643,7 @@ static const WCHAR* queue_noun_locked(QueueChannel* q, int n) {
   if (q == &g_brCh) {
     const WCHAR* s = q->siteName;
     if (wcs_ieq(s, L"YouTube") || wcs_ieq(s, L"YouTube Embeds")) return n == 1 ? L" video" : L" videos";
-    if (wcs_ieq(s, L"Twitch") || wcs_ieq(s, L"Kick")) return n == 1 ? L" channel" : L" channels";
+    if (is_channel_site(s)) return n == 1 ? L" channel" : L" channels";
   }
   return n == 1 ? L" song" : L" songs";
 }
@@ -2629,7 +2651,7 @@ static const WCHAR* queue_noun_locked(QueueChannel* q, int n) {
 static void fill_xview_header(MeasureData* m, ViewRef* v) {
   WCHAR* s = m->strBuf;
   s[0] = 0;
-  int conn = (v->mode == XV_SEARCH) ? (v->q && v->q->connected) : g_pearCh.connected;
+  int conn = (v->mode != XV_SEARCH) ? g_pearCh.connected : search_pending() ? search_channel_locked()->connected : v->q->connected;
   if (!conn) {
     wcs_copy(s, STR_CAP, L"Disconnected");
   } else if (v->mode == XV_SEARCH) {
@@ -2641,7 +2663,7 @@ static void fill_xview_header(MeasureData* m, ViewRef* v) {
   } else if (!v->xv->loaded) {
     wcs_copy(s, STR_CAP, L"Loading\u2026");
   } else if (v->mode == XV_HISTORY) {
-    if (v->cnt == 0) wcs_copy(s, STR_CAP, L"Nothing played yet");
+    if (v->cnt == 0) wcs_copy(s, STR_CAP, L"Nothing yet");
     else {
       wcs_append_int(s, STR_CAP, v->cnt);
       wcs_append(s, STR_CAP, v->cnt == 1 ? L" song" : L" songs");
@@ -2687,11 +2709,17 @@ static int is_ytm_name(const WCHAR* n) {
   return wcs_ieq(n, L"YouTube Music Desktop") || wcs_ieq(n, L"YouTube Music.exe") || wcs_ieq(n, L"YouTubeMusic.exe");
 }
 
+/* The marked row is what the widget shows now, so the widget's progress belongs to it */
+static int list_shown_locked(const ViewRef* v) {
+  if (v->q == &g_pearCh) return g_isPearActive;
+  return !g_isPearActive && (!v->q->siteName[0] || wcs_ieq(v->q->siteName, g_srcCurName));
+}
+
 static WCHAR svc_icon(const WCHAR* n) {
   if (is_ytm_name(n) || wcs_istartswith(n, L"YouTube Music") || wcs_istartswith(n, L"Spotify") ||
       wcs_ieq(n, L"SoundCloud") || wcs_ieq(n, L"Deezer") || wcs_ieq(n, L"Tidal") || !n[0]) return 0xEC4F; /* nutka */
   if (wcs_istartswith(n, L"Kodi")) return 0xE7F4; /* telewizor */
-  if (wcs_ieq(n, L"Twitch") || wcs_ieq(n, L"Kick")) return 0xE93E; /* transmisja */
+  if (is_channel_site(n)) return 0xE93E; /* transmisja */
   if (wcs_istartswith(n, L"YouTube") || wcs_ieq(n, L"Netflix") || wcs_ieq(n, L"Plex") || wcs_ieq(n, L"Jellyfin")) return 0xE714; /* kamera */
   return 0xE774; /* globus */
 }
@@ -3082,6 +3110,7 @@ __declspec(dllexport) void Reload(void* data, void* rm, double* maxValue) {
   else if (wcs_ieq(typeBuf, L"SrcMenu")) m->kind = MK_SRC_MENU;
   else if (wcs_ieq(typeBuf, L"Note")) m->kind = MK_NOTE;
   else if (wcs_ieq(typeBuf, L"QueueManage")) m->kind = MK_QUEUE_MANAGE;
+  else if (wcs_ieq(typeBuf, L"ListShown")) m->kind = MK_LIST_SHOWN;
   else m->kind = MK_COUNT;
 
   if (m->kind == MK_SEARCH_TEXT && !m->kbOwner) {
@@ -3140,6 +3169,9 @@ __declspec(dllexport) double Update(void* data) {
       break;
     case MK_QUEUE_MANAGE:
       val = (v.mode == 0 && v.q == &g_pearCh && g_pearCh.connected && g_isPearActive) ? 1.0 : 0.0;
+      break;
+    case MK_LIST_SHOWN:
+      val = list_shown_locked(&v) ? 1.0 : 0.0;
       break;
     case MK_HDRTITLE:
       if (note_active()) { /* the notice takes up the entire header */
@@ -3208,7 +3240,7 @@ __declspec(dllexport) double Update(void* data) {
         wcs_copy(m->strBuf, STR_CAP, L"Loading\u2026");
       } else if (cnt == 0) {
         if (liked) wcs_copy(m->strBuf, STR_CAP, q->likedLoaded ? L"No liked songs" : L"Loading liked songs\u2026");
-        else wcs_copy(m->strBuf, STR_CAP, L"Queue is empty");
+        else wcs_copy(m->strBuf, STR_CAP, (q == &g_brCh && is_channel_site(q->siteName)) ? L"No live channels" : L"Queue is empty");
       } else {
         m->strBuf[0] = 0;
         wcs_append_int(m->strBuf, STR_CAP, cnt);
@@ -3250,8 +3282,8 @@ __declspec(dllexport) double Update(void* data) {
       else m->strBuf[0] = 0;
       val = (arr && idx >= 0 && idx < cnt) ? 1.0 : 0.0;
       break;
-    case MK_ROW_ACTIVE:
-      val = (arr && idx >= 0 && idx < cnt && arr[idx].selected) ? 1.0 : 0.0;
+    case MK_ROW_ACTIVE: /* one row at most: a player may mark every song of the same name */
+      val = (arr && idx < cnt && idx == selPos) ? 1.0 : 0.0;
       break;
     case MK_ROW_VALID:
       val = (arr && idx >= 0 && idx < cnt) ? 1.0 : 0.0;

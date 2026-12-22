@@ -34,7 +34,7 @@ This repository is edited collaboratively by **Claude** and **Antigravity**.
 
 1. **Rainmeter Plugin DLL Versioning:**
    - Rainmeter locks loaded DLLs in memory (and `YTMQueue*.dll` pins itself via `GetModuleHandleExW`).
-   - Whenever you modify a plugin's C source (`plugins/src/YTMQueue.c`, `YTMWall.c`, `TaskbarTop.c`, `YTMKeySkip.c`), **bump the DLL version number** in `version.json` (currently `YTMQueue26.dll`, `YTMWall8.dll`, `TaskbarTop7.dll`, `YTMKeySkip2.dll`).
+   - Whenever you modify a plugin's C source (`plugins/src/YTMQueue.c`, `YTMWall.c`, `TaskbarTop.c`, `YTMKeySkip.c`), **bump the DLL version number** in `version.json` (currently `YTMQueue27.dll`, `YTMWall8.dll`, `TaskbarTop7.dll`, `YTMKeySkip2.dll`).
    - Update the new DLL name across: `skin/` (all 7 `.ini`/`.inc` files), `version.json`, `plugins/src/README.md`, and add the previous DLL name under `[InstallDelete]` in `installer/YTMusicTaskbar.iss` (verified by `node --test tests/plugin_names.test.mjs`).
    - Build with LLVM (`C:\Program Files\LLVM\bin`) using `powershell -ExecutionPolicy Bypass -File .\plugins\src\build_plugins.ps1`, delete temporary `.obj`/`.lib` files, deploy via `tools/sync_live_to_repo.ps1 -Mode DeployToLive`, and reload via `"C:\Program Files\Rainmeter\Rainmeter.exe" !RefreshApp` (do **not** kill `Rainmeter.exe`).
 2. **YouTube Music (Pear Desktop) `app.asar` Patches:**

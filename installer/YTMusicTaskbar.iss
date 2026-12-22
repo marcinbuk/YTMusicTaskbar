@@ -141,6 +141,7 @@ Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue22.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue23.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue24.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue25.dll"
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue26.dll"
 ; Copies set aside by SetRunningHotkeysAside
 Type: files; Name: "{userappdata}\Rainmeter\YTMHotkeys.exe.old*"
 

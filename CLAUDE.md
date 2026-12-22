@@ -66,8 +66,9 @@ powershell -ExecutionPolicy Bypass -File .\tools\sync_version.ps1 -Check
 # Headless Windows UIA & taskbar geometry check (requires agent-desktop CLI)
 powershell -ExecutionPolicy Bypass -File .\tools\verify_desktop.ps1
 
-# Node test suites (version sync, plugin names, Pear patcher, bridge, extension sites/search)
-node --test tests/version_sync.test.mjs tests/plugin_names.test.mjs tests/patch_pear_asar.test.mjs tests/pear_bridge.test.mjs tests/extension_sites.test.mjs tests/extension_search.test.mjs
+# Node test suites (versions, plugin names, Pear patcher and its page code, bridge, Kodi popup, extension, hotkeys).
+# YTM_TEST_WINDOWS=1 adds the test that opens a window and takes the keyboard for a moment.
+node --test "tests/*.test.mjs"
 
 # PowerShell plugin, Kodi migration, updater & bug reporter tests
 powershell -ExecutionPolicy Bypass -File .\tests\updater.tests.ps1

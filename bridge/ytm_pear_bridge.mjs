@@ -773,6 +773,8 @@ const qExpWait = { queue: false, likeState: false, liked: 0, playlists: 0 }; // 
 let qExpAfterLoad = false; // an expand was due while the liked/playlist load was still running
 let qUnfinished = false; // YouTube Music has more songs than the queue shows and nothing here is loading them
 let qChecking = false; // the watchdog's queue refresh still waits for an answer
+const qExpFail = { key: "", count: 0, until: 0 }; // songs that YouTube Music could not load: asked for again later and later
+const WATCHDOG_MS = parseInt(process.env.YTM_WATCHDOG_MS || "5000", 10);
 const EXPAND_TIMEOUT_MS = parseInt(process.env.YTM_EXPAND_TIMEOUT_MS || "25000", 10);
 let plLastMsg = "";
 let plLastItems = [];
@@ -1153,6 +1155,10 @@ function startExpandQueue(expKey) {
     } finally {
       qExpRunning = false;
       qExpActiveKey = "";
+      const failed = lastReason.startsWith("fetch-error:");
+      qExpFail.count = !failed ? 0 : qExpFail.key === expKey ? qExpFail.count + 1 : 1;
+      qExpFail.key = expKey;
+      qExpFail.until = failed ? Date.now() + Math.min(60000, WATCHDOG_MS * 2 ** (qExpFail.count - 1)) : 0;
       const retry = (lastReason === "playlist-changed" || lastReason.startsWith("http-")) && state.pearAlive && qExpDoneKey !== expKey;
       if (retry) {
         setTimeout(() => { if (state.pearAlive) syncQueue(); }, lastReason === "playlist-changed" ? 250 : 3000);
@@ -1276,7 +1282,8 @@ async function syncQueue(forceSend = false, fromExpand = false) {
 
   // Not while the startup random Liked song is still being decided: it replaces the queue and the two would mix
   const startupPending = startupPrep.pending && Date.now() - state.pearUpMs < 60000;
-  if (canExpand && expKey && expKey !== qExpDoneKey && !qExpRunning && !startupPrep.active && !startupPending) {
+  const failedNow = expKey === qExpFail.key && Date.now() < qExpFail.until;
+  if (canExpand && expKey && expKey !== qExpDoneKey && !qExpRunning && !startupPrep.active && !startupPending && !failedNow) {
     if (shuffleState.busy && Date.now() < shuffleState.newPlaylistUntil) {
       if (!qExpDelayTimer) {
         qExpDelayTimer = setTimeout(() => {
@@ -1320,14 +1327,17 @@ async function syncPlaylists(force = false) {
       return;
     }
     markPearFresh("playlists");
-    const mine = res.data.mine;
-    const yt = res.data.yt;
-    const out = [];
+    // A list that YouTube Music could not load is not an empty list: keep the one we have
+    const before = (cat) => plLastItems.filter((p) => p.cat === cat);
+    const mine = res.data.mineOk === false ? [] : res.data.mine;
+    const yt = res.data.ytOk === false ? [] : res.data.yt;
+    const out = res.data.mineOk === false ? before(1) : [];
     for (const x of mine) {
       if (!x?.id || !x?.title) continue;
       const id = String(x.id);
       let sub = String(x.sub || "Playlist");
-      if (id === "LM" && sub.toLowerCase().includes("autoplaylista")) {
+      // YouTube Music calls it "Auto playlist", in the user's language: the number of songs says more
+      if (id === "LM" && (likedLastItems.length > 0 || sub.toLowerCase().includes("autoplaylista"))) {
         sub = songCount(likedLastItems.length);
       }
       out.push({ id, cat: 1, title: String(x.title), sub, cover: toJpegUrl(x.cover || "", 120) });
@@ -1336,6 +1346,7 @@ async function syncPlaylists(force = false) {
       if (!x?.id || !x?.title) continue;
       out.push({ id: String(x.id), cat: 2, title: String(x.title), sub: String(x.sub || "YouTube Music"), cover: toJpegUrl(x.cover || "", 120) });
     }
+    if (res.data.ytOk === false) out.push(...before(2));
     // Valid API response: update even when empty (preserving previous list only on network/API errors above)
     plLastFetchMs = Date.now();
     plLastItems = out.slice(0, 160);
@@ -1396,11 +1407,14 @@ async function syncLikedSongs(force = false) {
         cover: toJpegUrl(it.c || "", 120),
       });
     }
+    // One of the later pages failed: a longer list we already have is better, and the next look at this one loads it again
+    const partial = Boolean(res.data.partial);
+    logLine(`liked songs loaded: ${out.length} unique (raw=${res.data.rawTotal ?? out.length}, cached=${Boolean(res.data.cached)}${partial ? ", incomplete" : ""})`);
+    if (partial && out.length < likedLastItems.length) return;
     // Valid API response: always apply (including genuinely empty list), keeping previous only on errors above
-    likedLastFetchMs = Date.now();
+    likedLastFetchMs = partial ? Date.now() - 270000 : Date.now();
     likedLastItems = out;
-    logLine(`liked songs loaded: ${out.length} unique (raw=${res.data.rawTotal ?? out.length}, cached=${Boolean(res.data.cached)})`);
-    if (out.length > 0) saveStartupLikedVids(out.map((x) => x.vid));
+    if (out.length > 0 && !partial) saveStartupLikedVids(out.map((x) => x.vid));
     sendLikedFrame(likedViewOffset >= 0 ? likedViewOffset : 0);
     const lm = plLastItems.find((p) => p.id === "LM");
     if (lm) {
@@ -2123,13 +2137,13 @@ function onPearUp() {
       if (!qWs || qWs.closed) { qWs = null; connectQueue(); }
       // An expand step that ran out of time keeps running in YouTube Music, and so does one from before a bridge restart.
       // Look again until the queue is complete: otherwise it stayed short until the next song.
-      if (state.title && !qChecking && (qLastItems.length === 0 || (qUnfinished && !qExpRunning))) {
+      if (state.title && !qChecking && (qLastItems.length === 0 || (qUnfinished && !qExpRunning && Date.now() >= qExpFail.until))) {
         qChecking = true;
         syncQueue().finally(() => { qChecking = false; });
       }
       if (plLastItems.length === 0 && !plInFlight) syncPlaylists(true);
       if (likedLastItems.length === 0 && !likedInFlight && !startupPrep.active && Date.now() - state.pearUpMs > 15000 && Date.now() - likedLastTryMs > 30000) syncLikedSongs(false);
-    }, 5000);
+    }, WATCHDOG_MS);
   }
 }
 
@@ -3788,12 +3802,14 @@ const kodiRel = {
   searchQuery: "",
   searchStatus: "idle", // idle | loading | ready | empty | error
   searchItems: [],
+  searchMsg: "", // why there are no results, when nobody could be asked
   searchSeq: 0,
   browseTitle: "",
   browseSub: "",
   browseKind: "poster",
   browseStatus: "idle",
   browseItems: [],
+  browseMsg: "",
   browseListPath: "",
   browseStack: [],
   prevEp: null,
@@ -4221,11 +4237,11 @@ function kodiRelWriteInc(immediate = false) {
     sub = total > 0 ? "Movies play in PiP, shows open their seasons" : "";
     msg = viewStatus === "loading"
       ? "Searching…"
-      : (kodiRel.searchQuery ? `No results for "${kodiRel.searchQuery}"` : "Click the search icon to find a movie or show");
+      : (kodiRel.searchQuery ? kodiRel.searchMsg || `No results for "${kodiRel.searchQuery}"` : "Click the search icon to find a movie or show");
   } else if (tab === "browse") {
     head = kodiRel.browseTitle || "TV show";
     sub = kodiRel.browseSub;
-    msg = viewStatus === "loading" ? "Loading…" : "Nothing here yet";
+    msg = viewStatus === "loading" ? "Loading…" : kodiRel.browseMsg || "Nothing here yet";
     canOpenAll = kodiRel.browseListPath ? 1 : 0;
   } else if (kodiRel.isSeries) {
     head = showEp ? "Next episodes" : "Recommended shows";
@@ -4872,11 +4888,11 @@ async function kodiRelFetch(seq) {
   await kodiRelImages(firstBatch, seq);
   if (seq !== kodiRel.seq) return;
 
-  const autoTab = isEp ? (epItems.length > 0 ? "ep" : "rec") : "rec";
+  // This takes a few seconds. Whoever has opened another tab meanwhile stays there.
+  const stillFirstTab = kodiRel.tab === (isEp ? "ep" : "rec");
   kodiRelSet({
     status: "ready",
-    tab: autoTab,
-    offset: 0,
+    ...(stillFirstTab ? { tab: isEp && epItems.length > 0 ? "ep" : "rec", offset: 0 } : {}),
     epItems,
     recItems,
     prevEp: res.prevEp || null,
@@ -5040,13 +5056,20 @@ async function kodiRestorePipIfWanted() {
   }
 }
 
+// The search box and the window helper are one script next to this file; the tests put their own folder here
+function kodiHelperScript() {
+  const dir = process.env.YTM_HELPER_DIR || (process.env.YTM_NO_SKIN_WATCH === "1" ? "" : path.dirname(SELF_FILE));
+  if (!dir) return "";
+  const ps1 = path.join(dir, "ytm_kodi_search.ps1");
+  if (fs.existsSync(ps1)) return ps1;
+  logLine(`Kodi search box: ${ps1} is missing`);
+  return "";
+}
+
+// Shows Kodi's window, also when it is minimized
 function kodiActivateWindow() {
-  if (process.env.YTM_NO_SKIN_WATCH === "1") return;
-  startPowerShell("Kodi to the front", [
-    "-NonInteractive",
-    "-Command",
-    "Start-Sleep -Milliseconds 300; (New-Object -ComObject WScript.Shell).AppActivate('Kodi') | Out-Null",
-  ]);
+  const ps1 = kodiHelperScript();
+  if (ps1) startPowerShell("Kodi to the front", ["-NonInteractive", "-File", ps1, "-Front", path.basename(KODI_EXE, ".exe")]);
 }
 
 async function kodiLeavePipIfActive() {
@@ -5448,10 +5471,8 @@ function kodiReadOffsetX() {
 }
 
 function kodiLaunchSearchPrompt() {
-  const dir = process.env.YTM_HELPER_DIR || (process.env.YTM_NO_SKIN_WATCH === "1" ? "" : path.dirname(SELF_FILE));
-  const ps1 = path.join(dir, "ytm_kodi_search.ps1");
-  if (!dir) return;
-  if (!fs.existsSync(ps1)) { logLine(`Kodi search box: ${ps1} is missing`); return; }
+  const ps1 = kodiHelperScript();
+  if (!ps1) return;
   const args = [
     "-NonInteractive",
     "-STA",
@@ -5464,6 +5485,12 @@ function kodiLaunchSearchPrompt() {
   ];
   if (kodiRel.searchQuery) args.push("-Initial", kodiRel.searchQuery);
   startPowerShell("Kodi search box", args);
+}
+
+// Titles come from TMDB (with a key in Settings.inc) or from Elementum (inside Kodi). Neither answered: say what helps.
+function kodiNoAnswerMsg(then) {
+  if (kodi.alive) return "Elementum isn't answering. Try again in a moment";
+  return getTmdbApiKey() ? "TMDB isn't answering. Try again in a moment" : `Start Kodi, then ${then}`;
 }
 
 async function kodiDoSearch(query) {
@@ -5484,6 +5511,7 @@ async function kodiDoSearch(query) {
   const seen = new Set();
   const data = await tmdbGetJson(`/search/multi?query=${encodeURIComponent(q)}&include_adult=false`, 7000);
   if (sseq !== kodiRel.searchSeq) return;
+  let answered = Array.isArray(data?.results);
   if (data && Array.isArray(data.results)) {
     const ranked = data.results
       .filter((r) => r && (r.media_type === "movie" || r.media_type === "tv") && r.id)
@@ -5524,6 +5552,7 @@ async function kodiDoSearch(query) {
       elementumGetJson(`/shows/search?q=${encodeURIComponent(q)}`, 6000),
     ]);
     if (sseq !== kodiRel.searchSeq) return;
+    answered ||= Boolean(mRes || sRes);
     for (const [resObj, mt] of [[mRes, "movie"], [sRes, "tv"]]) {
       const arr = Array.isArray(resObj?.items) ? resObj.items : [];
       for (const x of arr) {
@@ -5556,12 +5585,13 @@ async function kodiDoSearch(query) {
   if (sseq !== kodiRel.searchSeq) return;
   kodiRel.searchItems = items;
   kodiRel.searchStatus = items.length > 0 ? "ready" : "empty";
+  kodiRel.searchMsg = answered ? "" : kodiNoAnswerMsg("search again");
   if (items.length > 0) {
     await kodiRelImages(items.slice(0, KODI_REL_VISIBLE), kodiRel.seq);
   }
   if (sseq !== kodiRel.searchSeq) return;
   kodiRelWriteInc(true);
-  logLine(`Kodi Elementum search "${q}": ${items.length} result(s)`);
+  logLine(`Kodi Elementum search "${q}": ${answered ? `${items.length} result(s)` : "nobody answered"}`);
   if (items.length > KODI_REL_VISIBLE) {
     kodiRelImages(items.slice(KODI_REL_VISIBLE), kodiRel.seq)
       .then(() => { if (sseq === kodiRel.searchSeq) kodiRelWriteInc(false); })
@@ -5596,6 +5626,7 @@ async function kodiBrowseShow(showItem) {
   let seasons = [];
   const data = await tmdbGetJson(`/tv/${encodeURIComponent(showItem.tmdb)}`, 6000);
   if (sseq !== kodiRel.searchSeq) return;
+  let answered = Array.isArray(data?.seasons);
   if (data && Array.isArray(data.seasons)) {
     seasons = data.seasons
       .filter((s) => Number(s.season_number) >= 1)
@@ -5610,6 +5641,7 @@ async function kodiBrowseShow(showItem) {
   if (seasons.length === 0 && kodi.alive) {
     const elS = await elementumGetJson(`/show/${encodeURIComponent(showItem.tmdb)}/seasons`, 6000);
     if (sseq !== kodiRel.searchSeq) return;
+    answered ||= Boolean(elS);
     for (const x of (Array.isArray(elS?.items) ? elS.items : [])) {
       const sn = Number(x.info?.season);
       if (!(sn >= 1)) continue;
@@ -5642,7 +5674,8 @@ async function kodiBrowseShow(showItem) {
       open: elementumSeasonEpisodesUrl(showItem.tmdb, s.season),
     };
   });
-  kodiRel.browseSub = items.length > 0 ? "Choose a season" : "No seasons";
+  kodiRel.browseSub = items.length > 0 ? "Choose a season" : answered ? "No seasons" : "";
+  kodiRel.browseMsg = answered ? "" : kodiNoAnswerMsg("open the show again");
   kodiRel.browseItems = items;
   kodiRel.browseStatus = items.length > 0 ? "ready" : "empty";
   if (items.length > 0) await kodiRelImages(items.slice(0, KODI_REL_VISIBLE), kodiRel.seq);
@@ -5676,9 +5709,11 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
   kodiRelWriteInc(true);
 
   let eps = [];
+  let answered = false;
   if (kodi.alive) {
     const elEps = await elementumFetchSeasonEpisodes(showItem.tmdb, seasonNum);
     if (sseq !== kodiRel.searchSeq) return;
+    answered = Boolean(elEps);
     if (elEps && elEps.length > 0) {
       eps = elEps.map((x) => ({
         title: `${x.episode}. ${x.title}`,
@@ -5694,6 +5729,7 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
   if (eps.length === 0) {
     const data = await tmdbGetJson(`/tv/${encodeURIComponent(showItem.tmdb)}/season/${seasonNum}`, 6000);
     if (sseq !== kodiRel.searchSeq) return;
+    answered ||= Array.isArray(data?.episodes);
     for (const ep of (Array.isArray(data?.episodes) ? data.episodes : [])) {
       const en = Number(ep.episode_number);
       if (!(en >= 1)) continue;
@@ -5710,7 +5746,8 @@ async function kodiBrowseSeason(showItem, seasonNum, skipPush = false, existingS
     }
   }
   if (sseq !== kodiRel.searchSeq) return;
-  kodiRel.browseSub = `Season ${seasonNum} • Click to play in PiP`;
+  kodiRel.browseSub = eps.length > 0 ? `Season ${seasonNum} • Click to play in PiP` : `Season ${seasonNum}`;
+  kodiRel.browseMsg = answered ? "" : kodiNoAnswerMsg("open the show again");
   kodiRel.browseItems = eps;
   kodiRel.browseStatus = eps.length > 0 ? "ready" : "empty";
   if (eps.length > 0) await kodiRelImages(eps.slice(0, KODI_REL_VISIBLE), kodiRel.seq);

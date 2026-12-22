@@ -1,7 +1,9 @@
-﻿param(
+﻿# The search box of the Kodi popup. With -Front <process name> it only brings that program's window to the front.
+param(
     [int]$Port = 26539,
     [string]$Initial = "",
-    [int]$OffsetX = 12
+    [int]$OffsetX = 12,
+    [string]$Front = ""
 )
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -18,6 +20,13 @@ public static class DpiHelper {
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    // Only a minimized window is restored: a maximized or full-screen one keeps its size
+    public static void BringToFront(IntPtr hwnd) {
+        if (IsIconic(hwnd)) ShowWindow(hwnd, 9);
+        TakeKeyboard(hwnd);
+    }
     // The box opens a moment after the click in the widget, so Windows may refuse it the keyboard.
     // An empty mouse event (no move, no button) counts as input to this process and lifts that limit.
     public static void TakeKeyboard(IntPtr hwnd) {
@@ -27,6 +36,16 @@ public static class DpiHelper {
     }
 }
 "@
+if ($Front) {
+    # The program may just be opening its window
+    for ($i = 0; $i -lt 20; $i++) {
+        $p = Get-Process -Name $Front -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+        if ($p) { [DpiHelper]::BringToFront($p.MainWindowHandle); exit 0 }
+        Start-Sleep -Milliseconds 300
+    }
+    exit 1
+}
+
 try { [DpiHelper]::SetProcessDPIAware() | Out-Null } catch {}
 
 # Prevent multiple overlapping search boxes

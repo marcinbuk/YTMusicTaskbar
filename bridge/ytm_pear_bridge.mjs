@@ -32,12 +32,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Starts a hidden Windows PowerShell for a helper script. Never pass detached: true here: it takes the console away,
 // and without one powershell.exe quits at once with code 0, so the helper does nothing and nobody notices.
-function startPowerShell(what, args) {
+// onExit(code) may return true for a code that is expected and needs no line in the log.
+function startPowerShell(what, args, onExit) {
   const failed = (why) => logLine(`${what}: PowerShell ${why}`);
   try {
     const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", ...args], { stdio: "ignore", windowsHide: true });
     child.on("error", (err) => failed(`did not start (${err?.message || err})`));
-    child.on("exit", (code) => { if (code) failed(`ended with code ${code}`); });
+    child.on("exit", (code) => { if (!onExit?.(code) && code) failed(`ended with code ${code}`); });
     child.unref();
   } catch (err) {
     failed(`did not start (${err?.message || err})`);
@@ -312,6 +313,7 @@ const pearHealth = {
   lastStaleNoteAt: 0,
 };
 let lastWakeMs = 0; // when the PC last woke up from sleep (section 16)
+let lastPlayingMs = RESTARTED ? Date.now() : 0; // when YouTube Music or Kodi last played; an update waits for a longer pause
 
 function anyPearStale() {
   const s = pearHealth.stale;
@@ -2531,6 +2533,7 @@ function bridgeStatus() {
     },
     queue: { items: qLastItems.length, expanding: qExpRunning, waiting: { ...qExpWait }, expandAfterLoad: qExpAfterLoad },
     lastWakeAt: lastWakeMs,
+    quietSec: lastPlayingMs ? Math.round((Date.now() - lastPlayingMs) / 1000) : null,
     widget: { connected: Boolean(wnpWs && wnpWs.open && wnpReady) },
     extras: extras ? extras.status() : "not loaded",
   };
@@ -5980,19 +5983,31 @@ function readAutoUpdateMode() {
   }
 }
 
-function triggerBackgroundUpdateCheck() {
-  if (process.env.YTM_DISABLE_AUTOUPDATE === "1") return;
-  const mode = readAutoUpdateMode();
-  if (/^off$/i.test(mode)) return;
-  const updater = path.join(path.dirname(SELF_FILE), "ytm_updater.ps1");
-  if (!fs.existsSync(updater)) return;
-  startPowerShell("Update check", ["-File", updater, "-Mode", mode, "-SilentCheck"]);
+const UPDATE_WAITS = 10; // exit code of ytm_updater.ps1: there is an update, but a game, a film or music is running
+const UPDATE_EVERY_MS = 12 * 3600 * 1000;
+const UPDATE_RETRY_MS = parseInt(process.env.YTM_UPDATE_RETRY_MS || "", 10) || 30 * 60 * 1000;
+let updateTimer = null;
+
+function planUpdateCheck(ms) {
+  clearTimeout(updateTimer);
+  updateTimer = setTimeout(triggerBackgroundUpdateCheck, ms);
+  updateTimer.unref();
 }
 
-if (process.env.YTM_DISABLE_AUTOUPDATE !== "1") {
-  setTimeout(triggerBackgroundUpdateCheck, 60000).unref();
-  setInterval(triggerBackgroundUpdateCheck, 12 * 3600 * 1000).unref();
+function triggerBackgroundUpdateCheck() {
+  planUpdateCheck(UPDATE_EVERY_MS);
+  const mode = readAutoUpdateMode();
+  if (/^off$/i.test(mode)) return;
+  const updater = path.join(process.env.YTM_HELPER_DIR || path.dirname(SELF_FILE), "ytm_updater.ps1");
+  if (!fs.existsSync(updater)) return;
+  startPowerShell("Update check", ["-File", updater, "-Mode", mode, "-SilentCheck"], (code) => {
+    if (code !== UPDATE_WAITS) return false;
+    planUpdateCheck(UPDATE_RETRY_MS);
+    return true;
+  });
 }
+
+if (process.env.YTM_DISABLE_AUTOUPDATE !== "1") planUpdateCheck(parseInt(process.env.YTM_UPDATE_FIRST_MS || "60000", 10));
 
 // --- 16. Waking up from sleep ---
 // Windows stops every timer while the PC sleeps, so a tick that comes far too late means it just woke up.
@@ -6052,6 +6067,7 @@ setInterval(() => {
   const gap = now - wakeLastTick;
   wakeLastTick = now;
   if (gap > WAKE_GAP_MS) onSystemWake(gap - WAKE_TICK_MS);
+  if ((state.pearAlive && state.playState === 0) || (kodi.alive && kodi.state === 0)) lastPlayingMs = now;
 }, WAKE_TICK_MS).unref();
 
 connectPearWs();

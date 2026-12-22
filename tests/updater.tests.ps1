@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
-Tests bridge\ytm_updater.ps1 without the network: GitHub, the downloads and the installer start are replaced
-by fakes, so the test checks which release it picks, when it waits, the SHA-256 check and what it would run.
+Tests bridge\ytm_updater.ps1 without the network: GitHub, the downloads, the message boxes and the installer start are
+replaced by fakes, so the test checks which release it picks, when it waits, the SHA-256 check and what it would run.
 
     powershell -ExecutionPolicy Bypass -File .\tests\updater.tests.ps1
 #>
@@ -36,7 +36,8 @@ function Assert-Throws([scriptblock]$code, [string]$pattern, [string]$name) {
 $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($updater, [ref]$null, [ref]$errors)
 Assert-Eq $errors.Count 0 "ytm_updater.ps1 parses"
-foreach ($fn in $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false)) {
+$functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
+foreach ($fn in $functions) {
   if ($fn.Name -in @("Parse-SemVer", "Verify-Sha256")) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
 
@@ -62,7 +63,20 @@ try {
 
   # --- The whole script with fakes for GitHub, the bridge, the download and the installer ---
   # Functions win over cmdlets of the same name, and the updater runs in a child scope that sees them.
-  $mock = @{ release = $null; status = $null; files = @{}; downloads = @(); started = @() }
+  # Its own message boxes are swapped in a copy of the script, and the copy has its own mutex.
+  $mock = @{ release = $null; status = $null; files = @{}; downloads = @(); started = @(); asked = 0; answer = $false; said = @(); exitCode = 0; onDownload = $null }
+  $source = [IO.File]::ReadAllText($updater)
+  foreach ($fn in $functions) {
+    if ($fn.Name -eq "Ask-YesNo") { $source = $source.Replace($fn.Extent.Text, 'function Ask-YesNo { param([string]$Text) $mock.asked++; return $mock.answer }') }
+    if ($fn.Name -eq "Show-Msg") { $source = $source.Replace($fn.Extent.Text, 'function Show-Msg { param([string]$Text) $mock.said += $Text }') }
+  }
+  $mutexName = "Local\YTMusicTaskbarUpdaterTest$PID"
+  $source = $source.Replace('Local\YTMusicTaskbarUpdater', $mutexName)
+  Assert-True ($source.Contains('$mock.asked++') -and $source.Contains('$mock.said +=') -and $source.Contains($mutexName)) "message boxes and mutex are swapped in the copy"
+  $updater = Join-Path $tmp "ytm_updater.ps1"
+  [IO.File]::WriteAllText($updater, $source, (New-Object Text.UTF8Encoding($true)))
+  # What Windows says about full-screen programs: 5 = none, 2 = there is one
+  Add-Type -TypeDefinition 'namespace YTMusicTaskbar { public static class Shell { public static int State = 5; public static int SHQueryUserNotificationState(out int state) { state = State; return 0; } } }'
   function Invoke-RestMethod {
     [CmdletBinding()]
     param([Parameter(Position = 0)][string]$Uri, [hashtable]$Headers, [int]$TimeoutSec)
@@ -76,11 +90,17 @@ try {
     $mock.downloads += $Uri
     if (-not $mock.files.ContainsKey($Uri)) { throw "404 $Uri" }
     [IO.File]::WriteAllBytes($OutFile, $mock.files[$Uri])
+    if ($mock.onDownload) { & $mock.onDownload }
   }
   function Start-Process {
     [CmdletBinding()]
-    param([string]$FilePath, [object[]]$ArgumentList)
+    param([string]$FilePath, [object[]]$ArgumentList, [string]$WindowStyle, [switch]$PassThru)
     $mock.started += [PSCustomObject]@{ FilePath = $FilePath; Args = ($ArgumentList -join " ") }
+    if ($PassThru) {
+      $p = [PSCustomObject]@{ Handle = 1; ExitCode = $mock.exitCode }
+      $p | Add-Member -MemberType ScriptMethod -Name WaitForExit -Value {}
+      return $p
+    }
   }
 
   $env:LOCALAPPDATA = Join-Path $tmp "Local"
@@ -107,6 +127,9 @@ try {
     $mock.release = [PSCustomObject]@{ tag_name = $Tag; html_url = "https://github.com/marcinbuk/YTMusicTaskbar/releases/tag/$Tag"; body = "Notes"; assets = $assets }
     $mock.downloads = @()
     $mock.started = @()
+    $mock.said = @()
+    $mock.asked = 0
+    $mock.onDownload = $null
     $mock.status = $null
   }
   function Invoke-Check([hashtable]$UpdArgs) {
@@ -143,8 +166,9 @@ try {
   New-Release "v2.4.2"
   $mock.status = [PSCustomObject]@{ pear = [PSCustomObject]@{ alive = $true; state = 0 }; kodi = [PSCustomObject]@{ alive = $false; state = 2 } }
   & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq $LASTEXITCODE 10 "waits while music plays: the exit code asks the bridge to try again sooner"
   Assert-Eq $mock.downloads.Count 0 "waits while music plays: nothing downloaded"
-  Assert-True ((Get-Content $logFile -Raw) -match "deferring silent install") "waits while music plays: logged"
+  Assert-True ((Get-Content $logFile -Raw) -match "waiting: media is playing") "waits while music plays: logged"
 
   # Music paused, a game in full screen: neither the update nor the question may take the player out of it
   function New-GameStatus([string]$FullScreen) {
@@ -154,20 +178,94 @@ try {
     New-Release "v2.4.2"
     $mock.status = New-GameStatus "game.exe"
     & $updater -Mode $mode -SilentCheck -CurrentVersion 2.4.1 | Out-Null
-    Assert-Eq $mock.downloads.Count 0 "waits while a game is in full screen ($mode)"
+    Assert-Eq "$LASTEXITCODE $($mock.asked) $($mock.downloads.Count)" "10 0 0" "waits while a game is in full screen, without a question ($mode)"
+    $mock.status = New-GameStatus ""
+    [YTMusicTaskbar.Shell]::State = 2
+    & $updater -Mode $mode -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+    Assert-Eq "$LASTEXITCODE $($mock.asked) $($mock.downloads.Count)" "10 0 0" "waits when only Windows knows about the full-screen program ($mode)"
+    $mock.status = $null
+    & $updater -Mode $mode -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+    Assert-Eq "$LASTEXITCODE $($mock.asked) $($mock.downloads.Count)" "10 0 0" "waits also when the bridge does not answer ($mode)"
+    [YTMusicTaskbar.Shell]::State = 5
   }
-  Assert-Eq ([regex]::Matches((Get-Content $logFile -Raw), "waiting while game\.exe is in full screen").Count) 2 "waits while a game is in full screen: logged"
+  Assert-Eq ([regex]::Matches((Get-Content $logFile -Raw), "waiting: game\.exe is in full screen").Count) 2 "waits while a game is in full screen: logged"
+
+  New-Release "v2.4.2"
+  $mock.status = New-GameStatus ""
+  $mock.status | Add-Member quietSec 300
+  & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.downloads.Count)" "10 0" "waits during a short pause: music played 5 minutes ago"
+  $mock.status.quietSec = 700
+  $mock.onDownload = { $mock.status = [PSCustomObject]@{ pear = [PSCustomObject]@{ alive = $true; state = 0 } } }
+  & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.downloads.Count) $($mock.started.Count)" "10 2 0" "music starts during the download: Setup does not start"
 
   New-Release "v2.4.2"
   $mock.status = New-GameStatus ""
   & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
   Assert-Eq $LASTEXITCODE 0 "update: exit code 0"
   Assert-Eq $mock.downloads.Count 2 "update: downloads SHA256SUMS.txt and the installer"
-  Assert-Eq $mock.started.Count 1 "update: starts the installer once"
+  $setupExe = Join-Path $env:TEMP "YTMusicTaskbar-Update\YTMusicTaskbar-Setup-v2.4.2.exe"
+  Assert-Eq $mock.started.Count 1 "update: starts one process"
   if ($mock.started.Count -eq 1) {
-    Assert-Eq (Split-Path -Leaf $mock.started[0].FilePath) "YTMusicTaskbar-Setup-v2.4.2.exe" "update: runs the downloaded installer"
-    Assert-Eq $mock.started[0].Args "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES" "update: silent installer switches"
+    Assert-Eq $mock.started[0].FilePath "powershell.exe" "update: a process of its own waits for Setup"
+    Assert-True ($mock.started[0].Args.EndsWith("-File `"$updater`" -Mode Auto -RunSetup `"$setupExe`"")) "update: it gets the downloaded installer"
   }
+
+  Write-Host "=== 5. Running Setup ==="
+  $skipFile = Join-Path $env:LOCALAPPDATA "YTMusicTaskbar\update_skip.txt"
+  $mock.started = @()
+  & $updater -Mode Auto -RunSetup $setupExe | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.started.Count) $($mock.started[0].FilePath) $($mock.started[0].Args)" "0 1 $setupExe /VERYSILENT /NORESTART /SUPPRESSMSGBOXES" "Auto: Setup runs silently"
+  Assert-True (-not (Test-Path $setupExe) -and -not (Test-Path $skipFile)) "Setup finished: the download is deleted, the version is not skipped"
+
+  New-Release "v2.4.2"
+  $mock.exitCode = 5
+  & $updater -Mode Auto -RunSetup $setupExe | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.started.Count) $($mock.started[1].FilePath)" "1 2 $(Join-Path $tmp 'RestartBridgeAndWidget.cmd')" "Setup failed: everything is started again"
+  Assert-Eq $mock.said.Count 0 "Setup failed in Auto mode: no message box"
+  $mock.started = @()
+  & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.downloads.Count) $($mock.started.Count)" "0 0 0" "Setup failed: the background check does not run it again"
+  New-Release "v2.4.3"
+  & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq $mock.started.Count 1 "Setup failed: the next version is installed again"
+  New-Release "v2.4.2"
+  & $updater -Mode Manual -RunSetup $setupExe | Out-Null
+  Assert-Eq "$($mock.started[0].Args) $($mock.said.Count)" "/SILENT /NORESTART 1" "Manual: Setup shows its progress, and a failure is reported"
+  $mock.exitCode = 0
+  Remove-Item $skipFile
+
+  Write-Host "=== 6. Questions ==="
+  New-Release "v2.4.2"
+  $mock.answer = $false
+  foreach ($i in 1, 2) { & $updater -Mode Prompt -SilentCheck -CurrentVersion 2.4.1 | Out-Null }
+  Assert-Eq "$($mock.asked) $($mock.started.Count)" "1 0" "No is remembered: the background check asks once"
+  & $updater -Mode Manual -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq $mock.asked 2 "Check for updates still offers a declined version"
+  New-Release "v2.4.3"
+  $mock.answer = $true
+  $mock.onDownload = { [YTMusicTaskbar.Shell]::State = 2 }
+  & $updater -Mode Prompt -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  [YTMusicTaskbar.Shell]::State = 5
+  Assert-Eq "$($mock.asked) $($mock.started.Count)" "1 1" "the next version is offered, and Yes starts it at once"
+
+  # Another check still has its question open: its process holds the mutex
+  [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+  $ready = New-Object Threading.ManualResetEvent($false)
+  $done = New-Object Threading.ManualResetEvent($false)
+  $other = [PowerShell]::Create().AddScript('param($name, $ready, $done) $m = New-Object Threading.Mutex($true, $name); [void]$ready.Set(); [void]$done.WaitOne(30000); $m.ReleaseMutex(); $m.Dispose()').AddArgument($mutexName).AddArgument($ready).AddArgument($done)
+  $running = $other.BeginInvoke()
+  [void]$ready.WaitOne(10000)
+  New-Release "v2.4.4"
+  & $updater -Mode Prompt -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.asked) $($mock.said.Count)" "0 0 0" "a second background check does not ask on top of an open question"
+  Assert-Eq (Invoke-Check @{ CurrentVersion = "2.4.1" }).hasUpdate $true "-CheckOnly works meanwhile"
+  [void]$done.Set(); [void]$other.EndInvoke($running); $other.Dispose()
+  $mock.answer = $false
+  Remove-Item $skipFile
+
+  Write-Host "=== 7. Damaged releases ==="
 
   New-Release "v2.4.2" -SumsFor ("ab" * 32)
   & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null

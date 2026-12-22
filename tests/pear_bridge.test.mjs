@@ -291,6 +291,29 @@ test("the skin folder is found where Rainmeter keeps it, also when Documents is 
   await waitFor(() => fs.existsSync(path.join(skin, "@Resources", "KodiData.inc")), 5000, "KodiData.inc in the skin folder");
 });
 
+test("an update that has to wait is offered again soon, not half a day later", async (t) => {
+  let runs;
+  const env = { YTM_DISABLE_AUTOUPDATE: "", YTM_UPDATE_FIRST_MS: "200", YTM_UPDATE_RETRY_MS: "300" };
+  const b = await startBridge(t, {
+    env,
+    setup(pear, { tmp }) {
+      env.YTM_HELPER_DIR = path.join(tmp, "helpers");
+      runs = path.join(tmp, "runs.txt");
+      fs.mkdirSync(env.YTM_HELPER_DIR);
+      // Says "something is playing" twice, then "done"
+      fs.writeFileSync(path.join(env.YTM_HELPER_DIR, "ytm_updater.ps1"),
+        `param([string]$Mode, [switch]$SilentCheck)\r\nAdd-Content -Path '${runs}' -Value "$Mode $SilentCheck"\r\nif (@(Get-Content '${runs}').Count -lt 3) { exit 10 }\r\nexit 0\r\n`);
+    },
+  });
+  const ran = () => { try { return fs.readFileSync(runs, "utf8").trim().split(/\r?\n/); } catch { return []; } };
+  await waitFor(() => ran().length >= 3, 30000, "three update checks");
+  await sleep(2500);
+  assert.deepEqual(ran(), ["Auto True", "Auto True", "Auto True"], "no further check once the update does not have to wait");
+  assert.ok(!/Update check: PowerShell/.test(b.logText()), "waiting is not logged as a failure");
+  const { quietSec } = await b.status();
+  assert.ok(quietSec !== null && quietSec <= 5, `music plays, so it has been quiet for ${quietSec} s`);
+});
+
 test("a failed queue request is retried and recovers without a warning", async (t) => {
   let failures = 2;
   const b = await startBridge(t, {

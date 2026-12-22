@@ -12,6 +12,7 @@
     wall        YTMWall.c      plugins\<components.wallPlugin>
     taskbartop  TaskbarTop.c   plugins\<components.topPlugin>
     keyskip     YTMKeySkip.c   plugins\<components.keySkipPlugin>
+    hotkeys     YTMHotkeys.c   bridge\YTMHotkeys.exe (a program, not a plugin)
 
     YTMSeek.dll has no source here and is never rebuilt.
 
@@ -21,7 +22,7 @@
     powershell -ExecutionPolicy Bypass -File .\plugins\src\build_plugins.ps1 -Plugin all -OutDir $env:TEMP\ytm-build
 #>
 param(
-    # One or more of: all, queue, wall, taskbartop, keyskip (comma-separated also works with -File)
+    # One or more of: all, queue, wall, taskbartop, keyskip, hotkeys (comma-separated also works with -File)
     [string[]]$Plugin = @("all"),
     # Build somewhere else, e.g. to try a change without replacing the shipped DLLs
     [string]$OutDir = "",
@@ -42,6 +43,7 @@ $targets = [ordered]@{
     wall       = @{ Src = "YTMWall.c";    Libs = @("wk32", "wu32", "wadv", "wgdi");              Name = $components.wallPlugin;    Flags = $smallFrames }
     taskbartop = @{ Src = "TaskbarTop.c"; Libs = @("tk32", "tu32");                              Name = $components.topPlugin;     Flags = $smallFrames }
     keyskip    = @{ Src = "YTMKeySkip.c"; Libs = @("ksk32", "ksu32");                            Name = $components.keySkipPlugin; Flags = $smallFrames }
+    hotkeys    = @{ Src = "YTMHotkeys.c"; Libs = @("hk_k32", "hk_u32", "hk_adv", "hk_ws2");    Name = "YTMHotkeys.exe";              Flags = $smallFrames }
 }
 
 $names = @($Plugin | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })
@@ -55,7 +57,8 @@ try {
     foreach ($n in $names) {
         $t = $targets[$n]
         if (-not $t.Name) { throw "version.json has no file name for '$n'" }
-        $dir = if ($OutDir) { $OutDir } else { Join-Path $repoRoot "plugins" }
+        $isExe = $t.Name -like "*.exe"
+        $dir = if ($OutDir) { $OutDir } elseif ($isExe) { Join-Path $repoRoot "bridge" } else { Join-Path $repoRoot "plugins" }
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
         $out = Join-Path $dir $t.Name
 
@@ -68,7 +71,8 @@ try {
         if ($LASTEXITCODE) { throw "clang $($t.Src)" }
 
         $libs = @($t.Libs | ForEach-Object { "$_.lib" })
-        & "$Llvm\lld-link.exe" /NOLOGO /DLL /ENTRY:DllMain /NODEFAULTLIB /SUBSYSTEM:WINDOWS /NOIMPLIB "/OUT:$out" $obj @libs
+        $kind = @(if ($isExe) { "/ENTRY:WinMainCRTStartup" } else { "/DLL", "/ENTRY:DllMain", "/NOIMPLIB" })
+        & "$Llvm\lld-link.exe" /NOLOGO @kind /NODEFAULTLIB /SUBSYSTEM:WINDOWS "/OUT:$out" $obj @libs
         if ($LASTEXITCODE) { throw "lld-link $($t.Name)" }
         Get-Item $out | Select-Object Name, Length
     }

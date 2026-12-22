@@ -12,4 +12,5 @@ CreateThread
 GetTickCount64
 GetCommandLineW
 ExpandEnvironmentStringsW
+GetPrivateProfileStringW
 ExitProcess

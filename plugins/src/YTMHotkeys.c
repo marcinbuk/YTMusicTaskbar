@@ -108,6 +108,7 @@ __declspec(dllimport) HANDLE __stdcall CreateThread(void* sa, SIZE_T stack, DWOR
 __declspec(dllimport) ULONGLONG __stdcall GetTickCount64(void);
 __declspec(dllimport) LPCWSTR __stdcall GetCommandLineW(void);
 __declspec(dllimport) DWORD __stdcall ExpandEnvironmentStringsW(LPCWSTR lpSrc, WCHAR* lpDst, DWORD nSize);
+__declspec(dllimport) DWORD __stdcall GetPrivateProfileStringW(LPCWSTR lpAppName, LPCWSTR lpKeyName, LPCWSTR lpDefault, WCHAR* lpReturnedString, DWORD nSize, LPCWSTR lpFileName);
 __declspec(dllimport) void __stdcall ExitProcess(UINT uExitCode);
 
 /* advapi32.dll */
@@ -164,8 +165,7 @@ __declspec(dllimport) unsigned int __stdcall htonl(unsigned int hostlong);
 
 int _fltused = 0;
 
-static const WCHAR* SETTINGS_ENV_PATH = L"%USERPROFILE%\\Documents\\Rainmeter\\Skins\\YTMusicTaskbar\\@Resources\\Settings.inc";
-static WCHAR g_cfgPath[520];
+static const WCHAR SETTINGS_IN_SKINS[] = L"YTMusicTaskbar\\@Resources\\Settings.inc";
 static WCHAR g_cfgWide[16384];
 static int g_selfElevated = 0;
 static int g_enabled = 1;
@@ -264,12 +264,30 @@ static DWORD parse_key_val(const WCHAR* s, int len) {
 
 static BYTE g_cfgRaw[16384];
 
-static void reload_config(void) {
-  if (g_cfgPath[0] == 0) {
-    DWORD n = ExpandEnvironmentStringsW(SETTINGS_ENV_PATH, g_cfgPath, 518);
-    if (n == 0 || n >= 518) return;
+/* Settings.inc below a skins folder. The folder may hold variables such as %USERPROFILE%. */
+static HANDLE open_settings_in(LPCWSTR skins) {
+  WCHAR path[520];
+  DWORD n = ExpandEnvironmentStringsW(skins, path, 460); /* counts the final zero too */
+  if (n < 2 || n > 460) return INVALID_HANDLE_VALUE;
+  int at = (int)n - 1;
+  if (path[at - 1] != L'\\') path[at++] = L'\\';
+  for (int i = 0; (path[at + i] = SETTINGS_IN_SKINS[i]) != 0; i++) {}
+  return CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, (void*)0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, (HANDLE)0);
+}
+
+/* Rainmeter.ini says where the skins are: Documents is often not in the user's own folder, OneDrive moves it. */
+static HANDLE open_settings(void) {
+  WCHAR ini[400], skins[400];
+  DWORD n = ExpandEnvironmentStringsW(L"%APPDATA%\\Rainmeter\\Rainmeter.ini", ini, 400);
+  if (n > 0 && n <= 400 && GetPrivateProfileStringW(L"Rainmeter", L"SkinPath", L"", skins, 400, ini) > 0) {
+    HANDLE h = open_settings_in(skins);
+    if (h != INVALID_HANDLE_VALUE) return h;
   }
-  HANDLE h = CreateFileW(g_cfgPath, GENERIC_READ, FILE_SHARE_READ, (void*)0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, (HANDLE)0);
+  return open_settings_in(L"%USERPROFILE%\\Documents\\Rainmeter\\Skins");
+}
+
+static void reload_config(void) {
+  HANDLE h = open_settings();
   if (h == INVALID_HANDLE_VALUE) return;
   DWORD rd = 0;
   BOOL ok = ReadFile(h, g_cfgRaw, sizeof(g_cfgRaw) - 2, &rd, (void*)0);

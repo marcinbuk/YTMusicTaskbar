@@ -99,10 +99,16 @@ function Invoke-Widget {
     }
 }
 
+# Not Get-FileHash: Windows PowerShell does not find it when this script was started from PowerShell 7
+function Get-Sha256 {
+    param([string]$Path)
+    return [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($Path))).Replace("-", "")
+}
+
 # Same picture on the desktop, whatever file it was loaded from
 function Assert-Shows {
     param($State, [string]$Picture, [string]$Hash = "")
-    if (-not $Hash) { $Hash = (Get-FileHash -LiteralPath $Picture -Algorithm SHA256).Hash }
+    if (-not $Hash) { $Hash = Get-Sha256 $Picture }
     if ($State.Hash -ne $Hash) {
         $seen = if ($State.Path) { Split-Path -Leaf $State.Path } else { "a solid color" }
         throw "after '$($State.Step)' the desktop should show '$(Split-Path -Leaf $Picture)', but it shows '$seen'"
@@ -184,14 +190,14 @@ Test-Case "the next slideshow picture replaces the previous backup" {
 
 Test-Case "a Spotlight picture comes back even if Windows has deleted its file" {
     $spot = New-Picture "$box\AppData\Local\Packages\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\LocalCache\Microsoft\IrisService\1\spot.jpg" "Teal" "spot"
-    $hash = (Get-FileHash -LiteralPath $spot).Hash
+    $hash = Get-Sha256 $spot
     $s = Invoke-Widget "user:$spot" "start" "play:$cover1" "delete:$spot" "pause" "exit"
     Assert-Shows $s[4] $spot $hash
 }
 
 Test-Case "a wallpaper whose file was deleted comes back" {
     Save-Original $old
-    $hash = (Get-FileHash -LiteralPath $new).Hash
+    $hash = Get-Sha256 $new
     $s = Invoke-Widget "user:$new" "delete:$new" "start" "play:$cover1" "pause" "exit"
     Assert-Shows $s[4] $new $hash
 }

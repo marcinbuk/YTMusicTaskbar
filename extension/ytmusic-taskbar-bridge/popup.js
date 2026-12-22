@@ -94,7 +94,9 @@
   // The popup is taller than Chrome shows at once: a hint at the top leads to the update buttons
   updHint.addEventListener("click", () => {
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
-    $("verCard").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    const card = $("verCard");
+    card.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    card.focus({ preventScroll: true });
   });
 
   let extVersion = "";
@@ -229,7 +231,11 @@
       npArtist.title = artistTxt;
       // Live streams have no length, so no line
       npProgress.hidden = !(ap.duration > 0);
-      if (ap.duration > 0) npProgressFill.style.transform = `scaleX(${Math.min(1, Math.max(0, ap.position / ap.duration))})`;
+      if (ap.duration > 0) {
+        const pct = Math.min(1, Math.max(0, ap.position / ap.duration));
+        npProgressFill.style.transform = `scaleX(${pct})`;
+        npProgress.setAttribute("aria-valuenow", String(Math.round(pct * 100)));
+      }
     } else {
       siteBadge.textContent = st.activeSite || "";
       siteBadge.title = st.activeSite || "";
@@ -248,10 +254,12 @@
 
   reconnectBtn.addEventListener("click", async () => {
     reconnectBtn.disabled = true;
+    reconnectBtn.setAttribute("aria-busy", "true");
     reconnectBtn.textContent = t("connecting") || "Connecting…";
     await sendMsg({ event: "reconnectAll" });
     setTimeout(async () => {
       reconnectBtn.disabled = false;
+      reconnectBtn.removeAttribute("aria-busy");
       reconnectBtn.textContent = t("reconnect") || "Reconnect";
       renderStatus(await sendMsg({ event: "getBridgeStatus" }));
       refreshAppInfo();
@@ -370,6 +378,7 @@
   async function downloadInstaller(btn, msgEl) {
     const label = btn.textContent;
     btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
     btn.textContent = t("downloading") || "Starting download…";
     try {
       let rel = latest?.setupUrl ? latest : await loadLatest(false);
@@ -389,6 +398,7 @@
       } catch {}
     } finally {
       btn.disabled = false;
+      btn.removeAttribute("aria-busy");
       btn.textContent = label;
     }
   }
@@ -398,6 +408,7 @@
 
   updateExtBtn.addEventListener("click", async () => {
     updateExtBtn.disabled = true;
+    updateExtBtn.setAttribute("aria-busy", "true");
     updateExtBtn.textContent = t("updating") || "Updating…";
     let status = "";
     try {
@@ -417,6 +428,7 @@
     } catch {}
     showMsg(verMsg, t("updateStore"));
     updateExtBtn.disabled = false;
+    updateExtBtn.removeAttribute("aria-busy");
     updateExtBtn.textContent = t("updateExt") || "Update extension";
   });
 

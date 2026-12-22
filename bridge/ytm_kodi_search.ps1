@@ -67,7 +67,7 @@ try {
 
     # Fills a control with a box whose corners are rounded like the buttons in the widget
     $fillRound = {
-        param($g, $ctl, $color)
+        param($g, $ctl, $color, $strokeColor)
         $r = [int][Math]::Round(8 * $scale)
         $cw = $ctl.Width - 1; $ch = $ctl.Height - 1
         $path = New-Object System.Drawing.Drawing2D.GraphicsPath
@@ -80,6 +80,11 @@ try {
         $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
         $g.Clear($bgCol)
         $g.FillPath($brush, $path)
+        if ($strokeColor -ne $null) {
+            $spen = New-Object System.Drawing.Pen($strokeColor, [single](1.5 * $scale))
+            $g.DrawPath($spen, $path)
+            $spen.Dispose()
+        }
         $brush.Dispose(); $path.Dispose()
     }
 
@@ -120,16 +125,19 @@ try {
     $panel.Location = New-Object System.Drawing.Point($pad, $inpY)
     $panel.Size = New-Object System.Drawing.Size(($w - $pad * 3 - $btnW), $inpH)
     $panel.BackColor = $bgCol
-    $panel.Add_Paint({ param($s, $e) & $fillRound $e.Graphics $panel $inpBg })
+    $panel.Add_Paint({ param($s, $e) & $fillRound $e.Graphics $panel $inpBg $(if ($tb.Focused) { $subCol } else { $bdCol }) })
 
     $tb = New-Object System.Windows.Forms.TextBox
     $tb.BorderStyle = [System.Windows.Forms.BorderStyle]::None
     $tb.BackColor = $inpBg
     $tb.ForeColor = $fgCol
     $tb.Font = New-Object System.Drawing.Font("Segoe UI", [float]9.75)
+    $tb.AccessibleName = "Search movies and shows"
     $tb.Location = New-Object System.Drawing.Point([int][Math]::Round(8 * $scale), [int][Math]::Round(6 * $scale))
     $tb.Size = New-Object System.Drawing.Size(($panel.Width - [int][Math]::Round(16 * $scale)), ($inpH - [int][Math]::Round(10 * $scale)))
     $tb.Text = $Initial
+    $tb.Add_GotFocus({ $panel.Invalidate() })
+    $tb.Add_LostFocus({ $panel.Invalidate() })
     $panel.Controls.Add($tb)
 
     $ph = New-Object System.Windows.Forms.Label
@@ -151,6 +159,7 @@ try {
 
     $btn = New-Object System.Windows.Forms.Button
     $btn.Text = "Search"
+    $btn.AccessibleName = "Search"
     $btn.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
     $btn.FlatAppearance.BorderSize = 0
     $btn.BackColor = $bgCol
@@ -166,7 +175,7 @@ try {
     $btn.Add_Paint({
         param($s, $e)
         $fill = if ($script:btnPressed) { $btnDown } elseif ($script:btnHover -or $btn.Focused) { $btnHot } else { $btnCol }
-        & $fillRound $e.Graphics $btn $fill
+        & $fillRound $e.Graphics $btn $fill $(if ($btn.Focused) { $btnFg } else { $null })
         $flags = [System.Windows.Forms.TextFormatFlags]"HorizontalCenter, VerticalCenter, SingleLine"
         [System.Windows.Forms.TextRenderer]::DrawText($e.Graphics, $btn.Text, $btn.Font, $btn.ClientRectangle, $btnFg, $flags)
     })
@@ -180,6 +189,8 @@ try {
         if ($q.Length -gt 0) {
             $script:submittedQuery = $q
             $form.Close()
+        } else {
+            $tb.Focus() | Out-Null
         }
     }
 

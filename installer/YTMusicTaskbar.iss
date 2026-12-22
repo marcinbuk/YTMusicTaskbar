@@ -10,8 +10,28 @@
 ; Build on CI:    .github/workflows/release.yml (windows-latest)
 ; =============================================================================
 
+; Single source of truth: version comes from ..\version.json unless passed via /DMyAppVersion=...
 #ifndef MyAppVersion
-  #define MyAppVersion "2.5.0"
+  #define VerFile FileOpen(AddBackslash(SourcePath) + "..\version.json")
+  #if VerFile == 0
+    #error "Could not open ..\version.json to read MyAppVersion"
+  #endif
+  #define VerLine ""
+  #define VerIdx 0
+  #define MyAppVersion ""
+  #sub ParseVersionLine
+    #expr VerLine = FileRead(VerFile)
+    #if Pos('"version"', VerLine) > 0
+      #expr VerLine = Copy(VerLine, Pos(':', VerLine) + 1)
+      #expr VerLine = Copy(VerLine, Pos('"', VerLine) + 1)
+      #expr MyAppVersion = Copy(VerLine, 1, Pos('"', VerLine) - 1)
+    #endif
+  #endsub
+  #for {VerIdx = 0; !FileEof(VerFile) && MyAppVersion == ""; VerIdx++} ParseVersionLine
+  #expr FileClose(VerFile)
+  #if MyAppVersion == ""
+    #error "Could not read ""version"" from ..\version.json (or pass /DMyAppVersion=x.y.z)"
+  #endif
 #endif
 
 ; The installer opens the published Chrome Web Store listing after setup.

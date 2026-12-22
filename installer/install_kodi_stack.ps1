@@ -148,14 +148,17 @@ function Enable-KodiAddonsInDb {
         Write-KLog "Kodi is currently running; skipping direct Addons33.db enable (enable addons in Kodi UI if prompted)."
         return
     }
-    $idsJson = ($AddonIds | ConvertTo-Json -Compress)
-    $js = @"
+    $idsCsv = ($AddonIds | Where-Object { $_ }) -join ","
+    if (-not $idsCsv) { return }
+    # Pass comma-separated IDs and keep the inline script free of double quotes so Windows PowerShell 5.1
+    # never strips quotes when forwarding arguments to node.exe.
+    $js = @'
 import { DatabaseSync } from 'node:sqlite';
 const db = new DatabaseSync(process.argv[1]);
-const ids = JSON.parse(process.argv[2]);
-const legacyId = process.argv[3] || "";
+const ids = (process.argv[2] || '').split(',').map((s) => s.trim()).filter(Boolean);
+const legacyId = (process.argv[3] || '').trim();
 if (legacyId && ids.length) {
-  const newId = ids[0];
+  const newId = ids.includes('script.ytmusictaskbar.pip') ? 'script.ytmusictaskbar.pip' : ids[0];
   try {
     const alreadyInstalled = db.prepare('SELECT addonID FROM installed WHERE addonID = ?').get(newId);
     if (alreadyInstalled) {
@@ -168,10 +171,14 @@ if (legacyId && ids.length) {
 const upd = db.prepare('UPDATE installed SET enabled = 1 WHERE addonID = ?');
 for (const id of ids) { try { upd.run(id); } catch {} }
 db.close();
-"@
+'@
     try {
-        & $NodePath --input-type=module -e $js $DbPath $idsJson $LegacyAddonId 2>$null | Out-Null
-        Write-KLog "Enabled installed addons in Addons33.db: $($AddonIds -join ', ')"
+        $errOut = & $NodePath --input-type=module -e $js $DbPath $idsCsv $LegacyAddonId 2>&1
+        if ($LASTEXITCODE -ne 0) {
+            Write-KLog "Addons33.db update failed (exit $LASTEXITCODE): $($errOut -join ' ')" "WARN"
+        } else {
+            Write-KLog "Enabled installed addons in Addons33.db: $($AddonIds -join ', ')"
+        }
     } catch {
         Write-KLog "Addons33.db update skipped: $($_.Exception.Message)" "WARN"
     }

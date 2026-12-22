@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Installer version (e.g. 2.5.0); a run started from a v* tag uses the tag's version"
-        required: true
-        default: "2.5.0"
+        description: "Optional version check/override (leave blank to read version.json or the v* tag)"
+        required: false
+        default: ""
       publish:
         description: "Publish a GitHub Release (tag v<version>) with the built files"
         type: boolean
@@ -52,15 +52,26 @@ jobs:
             Write-Host "Syntax OK: $f"
           }
 
-      - name: Determine release version
+      - name: Verify version and plugin consistency
+        shell: pwsh
+        run: |
+          node --test tests/version_sync.test.mjs tests/plugin_names.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Determine release version (from version.json)
         id: ver
         shell: pwsh
         run: |
-          $v = "${{ github.event.inputs.version }}"
-          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -match "^v(.+)$") { $v = $Matches[1] }
-          if (-not $v) { throw "No version given" }
+          $verJson = ((Get-Content -Path "version.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version).Trim() -replace '^[vV]', ''
+          if (-not $verJson) { throw "version.json has no 'version' field" }
+          $v = "${{ github.event.inputs.version }}".Trim() -replace '^[vV]', ''
+          if (-not $v -and "${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -match "^v(.+)$") { $v = $Matches[1] }
+          if (-not $v) { $v = $verJson }
+          if ($v -ne $verJson) {
+            throw "Requested version '$v' does not match version.json ('$verJson'). Update version.json first."
+          }
           "version=$v" >> $env:GITHUB_OUTPUT
-          Write-Host "Building version: $v"
+          Write-Host "Building version: $v (from version.json)"
 
       - name: Build extension ZIP, Kodi add-on ZIP and Inno Setup installer (.exe)
         shell: powershell

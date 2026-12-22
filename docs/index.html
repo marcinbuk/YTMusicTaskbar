@@ -34,7 +34,7 @@
 
     html {
       scroll-behavior: smooth;
-      scroll-padding-top: 56px;
+      scroll-padding-top: 72px;
       scrollbar-color: rgba(243, 244, 246, 0.2) transparent;
       -webkit-text-size-adjust: 100%;
     }
@@ -49,7 +49,24 @@
     h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
     ul, ol { list-style: none; }
     img { display: block; max-width: 100%; height: auto; }
-    a { color: inherit; text-underline-offset: 4px; }
+    a { color: inherit; text-underline-offset: 4px; touch-action: manipulation; }
+
+    .skip {
+      position: fixed;
+      top: 8px;
+      left: 8px;
+      z-index: 20;
+      padding: 10px 16px;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #14151a;
+      background: var(--text);
+      text-decoration: none;
+      transform: translateY(-200%);
+      transition: transform 120ms var(--ease);
+    }
+    .skip:focus-visible { transform: translateY(0); }
 
     :focus-visible {
       outline: 2px solid var(--text);
@@ -57,13 +74,16 @@
       border-radius: 4px;
     }
 
-    .wrap { width: min(1056px, 100% - 48px); margin-inline: auto; }
+    .wrap {
+      width: min(1056px, 100% - 48px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+      margin-inline: auto;
+    }
 
     /* Top bar */
     .top {
       position: sticky;
       top: 0;
-      z-index: 1;
+      z-index: 10;
       background: var(--bg);
       border-bottom: 1px solid var(--line);
     }
@@ -72,12 +92,17 @@
       display: flex;
       align-items: center;
       gap: 8px;
+      min-height: 36px;
       margin-right: auto;
       font-weight: 600;
       text-decoration: none;
     }
-    .top nav { display: flex; gap: 24px; font-size: 14px; }
+    .top nav { display: flex; align-items: center; gap: 16px; font-size: 14px; }
     .top nav a, footer a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 36px;
+      padding: 0 4px;
       color: var(--text-2);
       text-decoration: none;
       transition: color 150ms ease;
@@ -126,9 +151,11 @@
       white-space: nowrap;
       background: var(--raised);
       box-shadow: inset 0 0 0 1px var(--line);
-      transition: background-color 150ms ease;
+      transition: background-color 150ms ease, transform 120ms var(--ease);
     }
+    .btn:active { background: var(--bg); transform: scale(0.985); }
     .btn.main { font-weight: 600; color: #14151a; background: var(--text); box-shadow: none; }
+    .btn.main:active { background: #c8cbd1; }
 
     /* Sections */
     .hero { padding: 96px 0 64px; }
@@ -185,13 +212,16 @@
     summary {
       display: flex;
       justify-content: space-between;
+      align-items: center;
       gap: 24px;
-      padding: 16px 0;
+      min-height: 48px;
+      padding: 12px 0;
       list-style: none;
       cursor: pointer;
+      touch-action: manipulation;
     }
     summary::-webkit-details-marker { display: none; }
-    summary::after { content: "+"; color: var(--text-3); transition: transform 180ms var(--ease); }
+    summary::after { content: "+"; content: "+" / ""; color: var(--text-3); transition: transform 180ms var(--ease); }
     details[open] > summary::after { transform: rotate(45deg); }
     details p { max-width: 64ch; padding-bottom: 20px; }
     code { padding: 0 4px; border-radius: 4px; font: 14px/20px Consolas, monospace; background: var(--raised); }
@@ -228,12 +258,15 @@
 
     @media (prefers-reduced-motion: reduce) {
       html { scroll-behavior: auto; }
+      .top::after { animation: none; display: none; }
       .hero .shot { animation: none; }
-      a, .btn, summary::after { transition: none; }
+      .btn:active { transform: none; }
+      .skip, a, .btn, summary::after { transition: none; }
     }
   </style>
 </head>
 <body>
+  <a class="skip" href="#top">Skip to main content</a>
   <header class="top">
     <div class="wrap">
       <a class="logo" href="#top" rel="home"><img src="images/icon-128.png" width="24" height="24" alt="" />YTMusicTaskbar</a>

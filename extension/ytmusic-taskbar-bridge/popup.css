@@ -6,7 +6,7 @@
   --fill: rgba(255, 255, 255, 0.06);
   --fill-hover: rgba(255, 255, 255, 0.1);
   --fill-press: rgba(255, 255, 255, 0.04);
-  --outline: rgba(255, 255, 255, 0.36);
+  --outline: rgba(255, 255, 255, 0.42);
   --track: rgba(255, 255, 255, 0.13);
   --text: #f3f4f6;
   --text-2: #aab0bc;
@@ -26,7 +26,7 @@
     --fill: rgba(20, 21, 26, 0.05);
     --fill-hover: rgba(20, 21, 26, 0.09);
     --fill-press: rgba(20, 21, 26, 0.13);
-    --outline: rgba(20, 21, 26, 0.45);
+    --outline: rgba(20, 21, 26, 0.54);
     --track: rgba(20, 21, 26, 0.12);
     --text: #14151a;
     --text-2: #555b69;
@@ -70,11 +70,17 @@ p {
 :focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;
+  border-radius: 3px;
+}
+
+#verCard:focus {
+  outline: none;
 }
 
 a {
   color: inherit;
   text-underline-offset: 2px;
+  touch-action: manipulation;
 }
 
 /* --- Sections, divided by hairlines --- */
@@ -235,6 +241,7 @@ p {
   cursor: pointer;
   user-select: none;
   white-space: nowrap;
+  touch-action: manipulation;
 }
 
 .check input {
@@ -247,12 +254,18 @@ p {
   margin: 0;
   border: 1px solid var(--outline);
   border-radius: 3px;
+  background: transparent;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.check:hover input:not(:checked) {
+  border-color: var(--text);
 }
 
 .check input:checked {
-  border-color: transparent;
-  background: var(--track);
+  border-color: var(--main);
+  background: var(--main);
 }
 
 .check input:checked::before {
@@ -260,8 +273,8 @@ p {
   width: 7px;
   height: 4px;
   margin-top: -2px;
-  border: solid var(--text);
-  border-width: 0 0 1.5px 1.5px;
+  border: solid var(--main-text);
+  border-width: 0 0 1.75px 1.75px;
   transform: rotate(-45deg);
 }
 
@@ -282,6 +295,7 @@ p {
   background: var(--fill);
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color 120ms ease;
 }
 
@@ -308,8 +322,8 @@ p {
 }
 
 .btn:disabled {
-  opacity: 0.6;
-  cursor: default;
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .link {
@@ -386,4 +400,11 @@ footer a {
 footer a:hover {
   color: var(--text);
   text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .check input {
+    transition: none;
+  }
 }

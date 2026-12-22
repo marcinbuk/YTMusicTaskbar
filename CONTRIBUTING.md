@@ -28,11 +28,16 @@ Thanks for your interest in improving YTMusicTaskbar. Bug reports, thoughtful fe
 
 ## Tests
 
-Run them before you send a change. They need Windows and Node.js (the queue plugin test also needs LLVM), and work only on temporary files and their own ports, so your wallpaper and installed apps stay as they are.
+GitHub Actions runs the full Windows test suite (`.github/workflows/ci.yml`) on every push to `main` and every pull request. Run the same checks locally before sending a change. They need Windows, Node.js, and Python 3 (the queue plugin test also needs LLVM), and work only on temporary files and their own ports, so your wallpaper and installed apps stay as they are.
 
 ```powershell
+powershell -ExecutionPolicy Bypass -File .\tools\sync_version.ps1 -Check
 node --test "tests/*.test.mjs"
 Get-ChildItem .\tests\*.tests.ps1 | ForEach-Object { powershell -ExecutionPolicy Bypass -File $_.FullName }
 ```
+
+### Versions and releases
+
+`version.json` is the single source of truth for the app, extension, and Kodi PiP versions. When bumping a version, run `.\tools\sync_version.ps1 -AppVersion X.Y.Z` (and optionally `-ExtensionVersion` / `-KodiPipVersion`) so dependent manifests stay in sync. Before cutting a public release, complete the manual clean-Windows checks in [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
 YTMusicTaskbar is distributed under the [MIT License](LICENSE). By contributing, you agree that your contribution can be released under the same license.

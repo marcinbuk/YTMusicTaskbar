@@ -520,6 +520,7 @@ begin
   begin
     Exe := ExpandConstant('{commonpf64}\Rainmeter\Rainmeter.exe');
     if not FileExists(Exe) then Exe := ExpandConstant('{commonpf32}\Rainmeter\Rainmeter.exe');
-    if FileExists(Exe) then Exec(Exe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+    if not FileExists(Exe) then Exit;
+    if not Exec(Exe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode) then Log('Rainmeter did not start: ' + SysErrorMessage(ResultCode));
   end;
 end;

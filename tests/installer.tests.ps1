@@ -114,16 +114,21 @@ if ($hasRainmeter) {
   # Once the queue was opened, Rainmeter keeps its plugin loaded until it ends
   & $rainmeter !ActivateConfig "YTMusicTaskbar\Queue" "Queue.ini"
   Start-Sleep -Seconds 3
+  Assert-True (Test-WidgetLoaded) "the widget runs with the queue open"
 }
-Assert-Eq (Invoke-Setup "$app\unins000.exe") 0 "the uninstaller ends without an error"
+$uninstallLog = Join-Path ([IO.Path]::GetTempPath()) "ytm-uninstall.log"
+Assert-Eq (Invoke-Setup "$app\unins000.exe" @("/LOG=`"$uninstallLog`"")) 0 "the uninstaller ends without an error"
 Assert-True (-not (Get-BridgeStatus)) "the bridge is stopped"
 $left = @("$data\ytm_pear_bridge.mjs", "$data\YTMHotkeys.exe", "$skin\YTMusicTaskbar.ini", "$app\post_install.ps1", $launcher, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YTMusicTaskbar") + @($plugins | ForEach-Object { "$data\Plugins\$_" }) | Where-Object { Test-Path $_ }
 Assert-Eq ($left -join ", ") "" "no program files are left"
 if ($hasRainmeter) { Assert-True (Wait-For { Get-Process Rainmeter -ErrorAction SilentlyContinue }) "Rainmeter runs again, for other skins" }
 
-if ($fail -and (Test-Path $installLog)) {
-  Write-Host "`n--- install.log ---"
-  Get-Content $installLog
+if ($fail) {
+  foreach ($file in $installLog, $uninstallLog) {
+    if ($file -and (Test-Path $file)) { Write-Host "`n--- $file ---"; Get-Content $file }
+  }
+  Write-Host "`n--- programs that crashed ---"
+  Get-WinEvent -FilterHashtable @{ LogName = "Application"; ProviderName = "Application Error"; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
 }
 Write-Host "`nInstaller tests: $pass passed, $fail failed"
 if ($fail) { exit 1 }

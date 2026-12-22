@@ -6,9 +6,10 @@
 // Usage:
 //   node patch_pear_asar.mjs [--asar <path>] [--out <path>] [--config <path>]
 //                            [--patches <path>] [--configure-config] [--visible]
-//                            [--restore] [--force] [--quiet]
+//                            [--restore] [--force] [--check] [--quiet]
 //
 // Exit codes: 0 = done, 1 = error, 2 = the patches do not fit this app version, nothing was changed
+// --check changes nothing: 0 = the app has exactly these patches, 3 = it has none or older ones
 
 import fs from "node:fs";
 import path from "node:path";
@@ -30,6 +31,7 @@ function parseArgs(argv) {
     visible: false,
     restore: false,
     force: false,
+    check: false,
     quiet: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -42,6 +44,7 @@ function parseArgs(argv) {
     else if (a === "--visible") opts.visible = true;
     else if (a === "--restore") opts.restore = true;
     else if (a === "--force") opts.force = true;
+    else if (a === "--check") opts.check = true;
     else if (a === "--quiet") opts.quiet = true;
   }
   const localAppData = process.env.LOCALAPPDATA || "";
@@ -308,6 +311,16 @@ function buildPatchedFiles(spec, srcAsar) {
   return modified;
 }
 
+// True when the app's patched files are exactly what this manifest makes of the original ones
+function hasThesePatches(spec, origAsar, asarPath) {
+  const { dataOffset, entries } = readAsar(asarPath);
+  for (const [key, want] of buildPatchedFiles(spec, origAsar)) {
+    const entry = entries.get(key);
+    if (!entry || !readAsarFileBuffer(asarPath, dataOffset, entry).equals(want)) return false;
+  }
+  return true;
+}
+
 function saveBackup(asarPath, origPath) {
   const tmpPath = `${origPath}.tmp.${process.pid}`;
   try {
@@ -388,6 +401,19 @@ function main() {
 
   const outPath = opts.out || opts.asar;
   const usableBackup = hasBackup && !staleBackup;
+
+  if (opts.check) {
+    const patched = isAlreadyPatched(opts.asar);
+    if (patched && !usableBackup) {
+      log(opts, "The app is patched, but there is no .orig backup of this version to compare it with.");
+    } else if (patched && hasThesePatches(JSON.parse(fs.readFileSync(opts.patches, "utf8")), origPath, opts.asar)) {
+      log(opts, "The app has the current patches.");
+    } else {
+      log(opts, patched ? "The app has older patches. Close it and run ReapplyPearPatches.cmd." : "The app is not patched. Close it and run ReapplyPearPatches.cmd.");
+      process.exitCode = 3;
+    }
+    return;
+  }
 
   // Determine clean source ASAR: the .orig backup when it matches the installed version, otherwise the app itself
   let srcAsar = opts.asar;

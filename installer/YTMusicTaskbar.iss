@@ -80,7 +80,7 @@ english.WallModeAmbient=Ambient — blurred ambient backdrop + crisp cover / thu
 english.WallModeCenter=Center — clean uncropped cover / thumbnail on dark background
 english.WallModeFill=Fill — cover / thumbnail fills the entire screen
 english.WallModeOff=Off — disabled (keeps your regular Windows wallpaper)
-english.WallHint=When playback pauses or stops, your regular Windows wallpaper is automatically restored. You can toggle it anytime via right-click on the widget → "Cover Art Wallpaper: On / Off".
+english.WallHint=When playback pauses or stops, your regular Windows wallpaper is automatically restored. To turn it on or off later, right-click the widget and choose "Cover and video wallpaper on or off".
 
 [Components]
 Name: "core"; Description: "{cm:CompCore}"; Types: full compact custom; Flags: fixed
@@ -129,9 +129,9 @@ Type: files; Name: "{userappdata}\Rainmeter\ytm_lyrics_now.txt"
 
 [Files]
 ; Rainmeter skin (preserve the user's Settings.inc and Local.inc on upgrades!)
-Source: "..\skin\*"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar"; Excludes: "@Resources\Settings.inc,@Resources\Local.inc,@Resources\Local,@Resources\KodiData.inc"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\skin\@Resources\Settings.inc"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources"; Flags: onlyifdoesntexist
-Source: "..\skin\@Resources\Local.inc"; DestDir: "{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources"; Flags: onlyifdoesntexist
+Source: "..\skin\*"; DestDir: "{code:SkinDir}"; Excludes: "@Resources\Settings.inc,@Resources\Local.inc,@Resources\Local,@Resources\KodiData.inc"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\skin\@Resources\Settings.inc"; DestDir: "{code:SkinDir}\@Resources"; Flags: onlyifdoesntexist
+Source: "..\skin\@Resources\Local.inc"; DestDir: "{code:SkinDir}\@Resources"; Flags: onlyifdoesntexist
 
 ; Bridge scripts, Pear Desktop ASAR patcher, wallpaper helper, auto-updater, bug reporter, and launchers
 Source: "..\bridge\*"; DestDir: "{userappdata}\Rainmeter"; Excludes: "*.log,*.bak,*.tmp,ytm_history.json,ytm_kodi_history.json,ytm_startup_state.json,ytm_extras_state.json,ytm_lyrics_now.txt"; Flags: ignoreversion
@@ -167,7 +167,7 @@ Name: "{userprograms}\{#MyAppName}\{cm:StartRefresh}"; Filename: "{userappdata}\
 Name: "{userprograms}\{#MyAppName}\{cm:StartUpdates}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\{cm:StartReport}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\{cm:StartKodi}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\{cm:StartWidgetSettings}"; Filename: "notepad.exe"; Parameters: """{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc"""
+Name: "{userprograms}\{#MyAppName}\{cm:StartWidgetSettings}"; Filename: "notepad.exe"; Parameters: """{code:SkinDir}\@Resources\Settings.inc"""
 Name: "{userprograms}\{#MyAppName}\{cm:StartExtension}"; Filename: "{app}\extension_setup.html"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\{cm:StartUninstall}"; Filename: "{uninstallexe}"
 
@@ -181,7 +181,7 @@ Filename: "{#ExtStoreUrl}"; Description: "{cm:RunExtStore}"; Flags: shellexec po
 #else
 Filename: "{app}\extension_setup.html"; Description: "{cm:RunExtSetup}"; Flags: shellexec postinstall skipifsilent
 #endif
-Filename: "notepad.exe"; Parameters: """{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc"""; Description: "{cm:RunSettings}"; Flags: postinstall skipifsilent unchecked
+Filename: "notepad.exe"; Parameters: """{code:SkinDir}\@Resources\Settings.inc"""; Description: "{cm:RunSettings}"; Flags: postinstall skipifsilent unchecked
 
 [UninstallRun]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\uninstall_cleanup.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "YTMusicTaskbarCleanup"
@@ -190,6 +190,17 @@ Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Win
 var
   WallPage: TWizardPage;
   WallModeCombo: TNewComboBox;
+
+// Where Rainmeter keeps its skins: Rainmeter.ini says so once Rainmeter has run, and until then it is the Documents folder.
+function SkinDir(Param: String): String;
+var
+  Skins: String;
+begin
+  Skins := Trim(GetIniString('Rainmeter', 'SkinPath', '', ExpandConstant('{userappdata}\Rainmeter\Rainmeter.ini')));
+  if (Skins = '') or (Pos('%', Skins) > 0) then
+    Skins := ExpandConstant('{userdocs}\Rainmeter\Skins');
+  Result := AddBackslash(Skins) + 'YTMusicTaskbar';
+end;
 
 function DecodeUtf8Bytes(const Raw: AnsiString; StartIdx: Integer): String;
 var
@@ -262,7 +273,7 @@ var
   P, EqPos: Integer;
 begin
   Result := 'Ambient';
-  SettingsFile := ExpandConstant('{userdocs}\Rainmeter\Skins\YTMusicTaskbar\@Resources\Settings.inc');
+  SettingsFile := SkinDir('') + '\@Resources\Settings.inc';
   if not FileExists(SettingsFile) then Exit;
   if not LoadStringFromFile(SettingsFile, Raw) then Exit;
   Content := DecodeSettingsContent(Raw);
@@ -394,7 +405,7 @@ begin
   Args := '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ExpandConstant('{app}\post_install.ps1') + '"';
   Args := Args + ' -InstallRoot "' + ExpandConstant('{app}') + '"';
   Args := Args + ' -RainmeterAppData "' + ExpandConstant('{userappdata}\Rainmeter') + '"';
-  Args := Args + ' -RainmeterSkinsDir "' + ExpandConstant('{userdocs}\Rainmeter\Skins\YTMusicTaskbar') + '"';
+  Args := Args + ' -RainmeterSkinsDir "' + SkinDir('') + '"';
   Args := Args + ' -WallpaperMode "' + GetSelectedWallMode() + '"';
   Args := Args + ' -LaunchAll';
   if WizardIsComponentSelected('deps') then

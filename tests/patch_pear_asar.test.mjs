@@ -178,6 +178,24 @@ test("a patched app is not replaced by a backup of another version", (t) => {
   assert.deepEqual(readAsarFiles(app.orig), appFiles("3.12.1"));
 });
 
+test("--check tells current, older and missing patches apart and changes nothing", (t) => {
+  const older = patchedFiles("3.12.1");
+  older[API] += "/* route from an older widget */";
+  for (const [current, code, says] of [
+    [patchedFiles("3.12.1"), 0, /has the current patches/],
+    [older, 3, /has older patches/],
+    [appFiles("3.12.1"), 3, /is not patched/],
+  ]) {
+    const app = setup(t, { current, backup: appFiles("3.12.1") });
+    const before = fs.readFileSync(app.asar);
+    const r = app.run("--check");
+    assert.equal(r.code, code, r.output);
+    assert.match(r.output, says);
+    assert.deepEqual(fs.readFileSync(app.asar), before);
+    assert.equal(fs.existsSync(app.config), false);
+  }
+});
+
 test("restore puts the original file back", (t) => {
   const app = setup(t, { current: appFiles("3.12.1") });
   app.run(...INSTALLER_ARGS);

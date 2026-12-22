@@ -40,15 +40,15 @@ The live Chrome Web Store listing URL is configured as the default `ExtStoreUrl`
 
 ## 3. Suggested listing details
 
-Use the following copy as a starting point. Review it against the current extension manifest and each store’s submission rules before submitting.
+The texts below are the same as in `CHROMEWEBSTORE.md`; change both together. Review them against the current extension manifest and each store’s submission rules before submitting.
 
 ### Single purpose
 
-> Connects supported browser media players to the YTMusicTaskbar Windows widget over localhost (`127.0.0.1`) so you can control playback and use queues, playlists, search, and Picture-in-Picture features from your taskbar.
+> Connects supported media tabs in your browser to the YTMusicTaskbar Windows desktop widget so you can view playback info, manage queues and playlists, and control playback or Picture-in-Picture from the Windows taskbar.
 
 ### Permission justifications
 
-- **`storage`:** Saves your local preferences, including which supported sites are enabled, artist-name cleanup, and desktop player priority.
+- **`storage`:** Saves the user's preferences locally in the browser (which supported media sites are enabled, artist name cleanup toggle, desktop-player priority, and a 6-hour cache of the latest GitHub release version for the popup's update indicator) and preserves the active site and Picture-in-Picture status across background worker restarts.
 - **Host permissions:** The service worker fetches artwork thumbnails from supported media platforms’ image CDNs, resizes them locally with `OffscreenCanvas`, and passes them to the desktop widget over localhost. It does not send requests to a YTMusicTaskbar analytics or backend service.
 - **Content scripts:** Run only on the supported media player sites listed in `manifest.json`. They read playback state and pass playback controls between the page and the local desktop widget.
 - **Remote code:** No. JavaScript is included in the extension package.

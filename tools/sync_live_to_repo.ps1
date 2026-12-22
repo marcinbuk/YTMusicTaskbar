@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Verifies or synchronizes parity between the GitHub repository and the local Windows
-    live installation.
+    live installation, and tells whether the installed YouTube Music app has the current patches.
 
     Private files of the live installation are never compared or copied in either direction:
       - @Resources\Settings.inc  (personal settings, TMDb key)
@@ -93,8 +93,21 @@ foreach ($p in $pairs) {
     }
 }
 
+# Copying the patch file does not change YouTube Music: the patches must also be inside its app.asar
+$node = Get-Command node.exe -ErrorAction SilentlyContinue
+$appNote = "YouTube Music not checked"
+if ($node -and $Mode -ne "PullFromLive") {
+    $said = & $node.Source (Join-Path $RepoRoot "bridge\patch_pear_asar.mjs") --check
+    if ($LASTEXITCODE -eq 0) {
+        $appNote = "YouTube Music has the current patches"
+    } elseif ($LASTEXITCODE -eq 3) {
+        Write-Host "DIFF: YouTube Music. $("$said" -replace '^\[patch_pear_asar\] ', '')"
+        $diffs++
+    }
+}
+
 if ($diffs -eq 0) {
-    Write-Host "PARITY OK ($($pairs.Count) public files identical between repo and live installation)!"
+    Write-Host "PARITY OK ($($pairs.Count) public files identical between repo and live installation, $appNote)!"
 } else {
     Write-Host "Found $diffs differing/missing files."
     exit 1

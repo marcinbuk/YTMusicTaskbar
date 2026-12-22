@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — YTMusicTaskbar Bridge
 
-> Last Updated: 2026-12-21
+> Last Updated: 2026-12-22
 
 ## Store Listing
 

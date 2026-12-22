@@ -368,7 +368,7 @@ if ($LaunchAll -and -not $DryRun) {
         Write-Log "No Google sign-in detected in Pear Desktop; opening Pear Desktop window for one-time sign-in..."
         for ($i = 0; $i -lt 10; $i++) {
             try {
-                $resp = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:26538/api/v1/show-win" -TimeoutSec 2 -ErrorAction Stop
+                $resp = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:26538/api/v1/show-window" -TimeoutSec 2 -ErrorAction Stop
                 Write-Log "Opened Pear Desktop sign-in window."
                 break
             } catch {

@@ -201,7 +201,6 @@ const queueTitles = (msg) => msg.text.split("\n").slice(1).filter(Boolean).map((
 async function startBridge(t, { setup = null, env = {} } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ytm-bridge-test-"));
   const pear = await fakePear();
-  if (setup) setup(pear);
   const wnp = await fakeWnp();
   const queue = await fakeQueuePlugin();
   const lockPort = await freePort();
@@ -210,6 +209,7 @@ async function startBridge(t, { setup = null, env = {} } = {}) {
   const local = path.join(tmp, "Local");
   fs.mkdirSync(roaming);
   fs.mkdirSync(local);
+  if (setup) setup(pear, { tmp, roaming });
   const log = path.join(tmp, "bridge.log");
   const childEnv = {
     ...process.env,
@@ -225,6 +225,7 @@ async function startBridge(t, { setup = null, env = {} } = {}) {
     STARTUP_STATE_FILE: path.join(tmp, "startup_state.json"),
     YTM_EXTRAS_FILE: path.join(tmp, "no_extras.mjs"),
     YTM_SETTINGS_INC: path.join(tmp, "Settings.inc"),
+    YTM_SKIN_DIR: path.join(tmp, "Skin"),
     YTM_DISABLE_AUTOUPDATE: "1",
     YTM_NO_STARTUP_RANDOM: "1",
     YTM_NO_SKIN_WATCH: "1",
@@ -270,6 +271,25 @@ async function startBridge(t, { setup = null, env = {} } = {}) {
   await waitFor(() => pear.ws && queue.peer && wnp.peers.length > 0, 15000, `the bridge to connect (stderr: ${stderr})`);
   return b;
 }
+
+test("the skin folder is found where Rainmeter keeps it, also when Documents is inside OneDrive", async (t) => {
+  let skin;
+  const b = await startBridge(t, {
+    env: { YTM_SKIN_DIR: "", KODI_DATA_INC: "" },
+    setup(pear, { tmp, roaming }) {
+      const skins = path.join(tmp, "OneDrive", "Dokumenty – Łódź", "Rainmeter", "Skins");
+      skin = path.join(skins, "YTMusicTaskbar");
+      fs.mkdirSync(path.join(skin, "@Resources"), { recursive: true });
+      fs.writeFileSync(path.join(skin, "YTMusicTaskbar.ini"), "");
+      fs.mkdirSync(path.join(roaming, "Rainmeter"));
+      fs.writeFileSync(path.join(roaming, "Rainmeter", "Rainmeter.ini"), Buffer.from(`\ufeff[Rainmeter]\r\nSkinPath=${skins}\\\r\nTrayIcon=0\r\n`, "utf16le"));
+    },
+  });
+  // The rows of the Kodi popup are a file in that folder
+  const res = await fetch(`http://127.0.0.1:${b.lockPort}/kodi/related/tab?t=hist`, { headers: { "x-ytm-bridge": "1" } });
+  assert.equal(res.status, 200);
+  await waitFor(() => fs.existsSync(path.join(skin, "@Resources", "KodiData.inc")), 5000, "KodiData.inc in the skin folder");
+});
 
 test("a failed queue request is retried and recovers without a warning", async (t) => {
   let failures = 2;
@@ -384,6 +404,31 @@ test("while expand-queue runs, other refreshes wait instead of competing with it
   assert.equal(queueTitles(b.queue.lastQueue()).length, 15, "the widget gets the expanded queue");
 });
 
+test("an expand step that runs out of time is picked up again, without waiting for the next song", async (t) => {
+  let loaded = 5; // songs YouTube Music has loaded so far, of 15
+  let working = false;
+  const b = await startBridge(t, {
+    env: { YTM_EXPAND_TIMEOUT_MS: "1000" },
+    setup(pear) {
+      pear.routes.set("GET /api/v1/queue-lite", () => liteQueue(loaded, { hasCont: loaded < 15, expanded: loaded >= 15, expanding: working }));
+      pear.routes.set("POST /api/v1/expand-queue", async () => {
+        if (working) return { status: 200, body: { ok: true, busy: true, added: 0, total: loaded, done: false, reason: "busy" } };
+        working = true;
+        await sleep(loaded === 5 ? 6000 : 100); // the first step is slow: the computer has just started
+        working = false;
+        loaded += 5;
+        return { status: 200, body: { ok: true, added: 5, total: loaded, domCount: 5, done: loaded >= 15, reason: loaded >= 15 ? "complete" : "more" } };
+      });
+    },
+  });
+  await waitFor(() => /queue expand finished .*http-0 \(timeout/.test(b.logText()), 15000, "the first step to run out of time");
+  const full = await waitFor(() => { const q = b.queue.lastQueue(); return q && queueTitles(q).length === 15 && q; }, 20000, "the complete queue");
+  assert.equal(queueTitles(full).length, 15);
+  assert.equal(b.pear.requests.filter((r) => r.path === "/api/v1/song").length <= 3, true, "nothing else had to happen for it");
+  const asked = b.pear.of("/api/v1/queue-lite").length;
+  await sleep(6500); // longer than one round of the watchdog
+  assert.equal(b.pear.of("/api/v1/queue-lite").length, asked, "a complete queue is not asked for again and again");
+});
 // Windows stops every program while the PC sleeps. NtSuspendProcess does the same to the bridge alone.
 function suspendProcess(pid, ms) {
   const ps = [

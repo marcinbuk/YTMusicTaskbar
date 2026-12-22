@@ -767,6 +767,9 @@ let qExpDelayTimer = null;
 // They wait instead: queue and like-state refreshes run between expand steps, the heavy liked/playlist loads after it.
 const qExpWait = { queue: false, likeState: false, liked: 0, playlists: 0 }; // liked/playlists: 1 = normal, 2 = forced
 let qExpAfterLoad = false; // an expand was due while the liked/playlist load was still running
+let qUnfinished = false; // YouTube Music has more songs than the queue shows and nothing here is loading them
+let qChecking = false; // the watchdog's queue refresh still waits for an answer
+const EXPAND_TIMEOUT_MS = parseInt(process.env.YTM_EXPAND_TIMEOUT_MS || "25000", 10);
 let plLastMsg = "";
 let plLastItems = [];
 let plInFlight = false;
@@ -1105,7 +1108,7 @@ function startExpandQueue(expKey) {
       logLine(`queue expand start (${expKey}, initial ${qLastItems.length})`);
       // A failed request for missing songs is retried by the page after a pause, one step each: leave room for that
       for (let step = 0; step < 150 && state.pearAlive; step++) {
-        const res = await pearFetch("/api/v1/expand-queue", "POST", { maxPages: 4, maxTotal: MAX_QUEUE_ITEMS }, 25000);
+        const res = await pearFetch("/api/v1/expand-queue", "POST", { maxPages: 4, maxTotal: MAX_QUEUE_ITEMS }, EXPAND_TIMEOUT_MS);
         if (!res.ok || !res.data) {
           lastReason = `http-${res.status}${res.error ? ` (${res.error})` : ""}`;
           break;
@@ -1227,8 +1230,10 @@ async function syncQueue(forceSend = false, fromExpand = false) {
       items.length < MAX_QUEUE_ITEMS &&
       firstVid
     );
+    qUnfinished = Boolean(lite.data.hasCont && !lite.data.expanded && items.length < MAX_QUEUE_ITEMS && firstVid && expKey !== qExpDoneKey);
   } else if (lite.status === 404) {
     // Only fall back to legacy /api/v1/queue on genuinely unpatched Pear Desktop (HTTP 404), NEVER on timeout/error!
+    qUnfinished = false;
     const res = await pearFetchRetry("/api/v1/queue", "GET", null, 8000, 1, 500);
     if (!res.ok || !res.data) {
       markPearStale("queue", res.error || `HTTP ${res.status}`);
@@ -2045,6 +2050,7 @@ function onPearUp() {
   qExpDoneKey = "";
   qExpActiveKey = "";
   qExpRunning = false;
+  qUnfinished = false;
   clearExpandWaiters();
   if (qExpDelayTimer) { clearTimeout(qExpDelayTimer); qExpDelayTimer = null; }
   resetShuffleBookkeeping();
@@ -2111,7 +2117,12 @@ function onPearUp() {
       if (!state.pearAlive) return;
       if (!wnpWs || wnpWs.closed) { wnpWs = null; connectWnp(); }
       if (!qWs || qWs.closed) { qWs = null; connectQueue(); }
-      if (state.title && qLastItems.length === 0) syncQueue();
+      // An expand step that ran out of time keeps running in YouTube Music, and so does one from before a bridge restart.
+      // Look again until the queue is complete: otherwise it stayed short until the next song.
+      if (state.title && !qChecking && (qLastItems.length === 0 || (qUnfinished && !qExpRunning))) {
+        qChecking = true;
+        syncQueue().finally(() => { qChecking = false; });
+      }
       if (plLastItems.length === 0 && !plInFlight) syncPlaylists(true);
       if (likedLastItems.length === 0 && !likedInFlight && !startupPrep.active && Date.now() - state.pearUpMs > 15000 && Date.now() - likedLastTryMs > 30000) syncLikedSongs(false);
     }, 5000);
@@ -2124,6 +2135,7 @@ function onPearDown() {
   qExpDoneKey = "";
   qExpActiveKey = "";
   qExpRunning = false;
+  qUnfinished = false;
   clearExpandWaiters();
   likedInFlight = false;
   likedViewOffset = -1;
@@ -2531,7 +2543,31 @@ const KODI_RPC_READONLY = new Set([
 ]);
 
 // --- 11. Widget skin changed on disk: refresh it in Rainmeter so updates apply without clicking ---
-const SKIN_DIR = path.join(process.env.USERPROFILE || "", "Documents", "Rainmeter", "Skins", "YTMusicTaskbar");
+// The skin is in the Documents folder, and that is often not in the user's own folder: OneDrive moves it.
+function findSkinDir() {
+  const usual = path.join(process.env.USERPROFILE || "", "Documents", "Rainmeter", "Skins");
+  const places = [
+    () => { // where Rainmeter itself looks
+      const buf = fs.readFileSync(path.join(process.env.APPDATA || "", "Rainmeter", "Rainmeter.ini"));
+      const text = buf[0] === 0xff && buf[1] === 0xfe ? buf.toString("utf16le", 2) : buf.toString("utf8");
+      return text.match(/^\s*SkinPath\s*=\s*(.+?)\s*$/im)[1].replace(/%(\w+)%/g, (all, name) => process.env[name] ?? all);
+    },
+    () => usual,
+    () => { // Rainmeter has never run, so it has no settings yet: ask Windows
+      const cmd = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('MyDocuments')";
+      const r = spawnSync("powershell.exe", ["-NoProfile", "-Command", cmd], { windowsHide: true, timeout: 15000, encoding: "utf8" });
+      return path.join(r.stdout.trim(), "Rainmeter", "Skins");
+    },
+  ];
+  for (const place of places) {
+    try {
+      const dir = path.join(place(), "YTMusicTaskbar");
+      if (fs.existsSync(path.join(dir, "YTMusicTaskbar.ini"))) return dir;
+    } catch {}
+  }
+  return path.join(usual, "YTMusicTaskbar");
+}
+const SKIN_DIR = process.env.YTM_SKIN_DIR || findSkinDir();
 const RAINMETER_EXE = process.env.RAINMETER_EXE || path.join(process.env.ProgramFiles || "C:\\Program Files", "Rainmeter", "Rainmeter.exe");
 const SKIN_WATCH_FILES = ["YTMusicTaskbar.ini", path.join("@Resources", "Settings.inc")];
 let skinRefreshTimer = null;

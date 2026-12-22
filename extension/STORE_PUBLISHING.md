@@ -13,7 +13,7 @@ powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1
 The package is written to:
 
 ```text
-dist\YTMusicTaskbar-Bridge-v1.2.0.zip
+dist\YTMusicTaskbar-Bridge-v1.2.1.zip
 ```
 
 The version in the filename comes from `manifest.json`. The release workflow in GitHub Actions builds it too when it is started by hand (Actions -> Build & Release Installer -> Run workflow).
@@ -21,6 +21,8 @@ The version in the filename comes from `manifest.json`. The release workflow in 
 ### What's new in 1.2
 
 1.2.0 redraws the popup in the widget's own look, in dark and light mode. It shows how far the current song or video has played, and the supported sites are one list of checkboxes. Search from the widget now works on a tab that is open but not playing, on Twitch after a change on its side, and on SoundCloud when signed out. No new permissions, sites, or network requests. It also includes everything from 1.1.4 and 1.1.5 (switches for Pandora, Radio Addict, VK and Yandex Music, and state kept when the browser restarts the service worker).
+
+1.2.1 offers an update of the extension only when the store already has it (before, it followed GitHub, which is days ahead). Checkboxes are easier to see, and keyboard focus and screen reader labels are better.
 
 Compared with 1.0.0:
 

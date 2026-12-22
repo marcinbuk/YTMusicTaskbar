@@ -149,7 +149,8 @@ https://github.com/marcinbuk/YTMusicTaskbar
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.2.0 | 2026-12-22 | Popup redrawn in the widget's look for dark and light mode: progress of the current song or video, supported sites as one list of checkboxes, shorter texts. Search from the widget fixed for tabs that are not playing, Twitch, and SoundCloud when signed out. No new permissions. Includes 1.1.5 and 1.1.4. | Draft |
+| 1.2.1 | 2026-12-22 | The popup offers an extension update only when the store already has it. Checkboxes are easier to see, and keyboard focus and screen reader labels are better. No new permissions. Includes 1.2.0. | Draft |
+| 1.2.0 | 2026-12-22 | Popup redrawn in the widget's look for dark and light mode: progress of the current song or video, supported sites as one list of checkboxes, shorter texts. Search from the widget fixed for tabs that are not playing, Twitch, and SoundCloud when signed out. No new permissions. Includes 1.1.5 and 1.1.4. | GitHub release v2.5.0 (in 1.2.1) |
 | 1.1.5 | 2026-12-21 | Popup on/off switches for Pandora, Radio Addict, VK and Yandex Music, which the extension already supported. Includes the unpublished 1.1.4. | Not published (in 1.2.0) |
 | 1.1.4 | 2026-12-21 | Added service worker lifecycle handlers (`onInstalled`, `onStartup`), session state preservation across worker restarts, `async/await` storage and messaging cleanup, `window` source verification on page bridge messages, and fixed repeat capability check. | Not published (in 1.1.5) |
 | 1.1.3 | 2026-12-21 | Published Chrome Web Store update with refreshed popup layout, accessibility, motion polish, and synced version detection. | Published |

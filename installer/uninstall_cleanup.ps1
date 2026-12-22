@@ -30,7 +30,8 @@ function Find-NodeExe {
 }
 
 # 1. Deactivate Rainmeter skin & child popups, then close Rainmeter: once the queue was opened, it keeps that plugin
-# loaded until it ends, and Windows does not delete a loaded file. The uninstaller starts Rainmeter again at the end.
+# loaded until it ends, and Windows does not delete a loaded file. The uninstaller starts Rainmeter again at the end
+# when it shows other skins.
 $rmExe = Find-RainmeterExe
 if ($rmExe -and -not $DryRun) {
     foreach ($cfg in @("YTMusicTaskbar", "YTMusicTaskbar\Queue", "YTMusicTaskbar\Kodi", "YTMusicTaskbar\Streams", "YTMusicTaskbar\TitleTip", "YTMusicTaskbar\Volume")) {

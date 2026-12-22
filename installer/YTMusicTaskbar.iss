@@ -148,9 +148,16 @@ Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue26.dll"
 Type: files; Name: "{userappdata}\Rainmeter\YTMHotkeys.exe.old*"
 
 [UninstallDelete]
-; Song lyrics the bridge saved while you listened
+; What the bridge and the updater saved while the widget was in use: lyrics, history, pictures, logs.
+; Without the first line the folder of the skin stays, and an empty skin folder makes Rainmeter 5.0.1 crash when it is the only one.
+Type: files; Name: "{code:SkinDir}\@Resources\KodiData.inc*"
 Type: filesandordirs; Name: "{userappdata}\Rainmeter\ytm_lyrics"
 Type: files; Name: "{userappdata}\Rainmeter\ytm_lyrics_now.txt"
+Type: filesandordirs; Name: "{userappdata}\Rainmeter\ytm_kodi_cache"
+Type: files; Name: "{userappdata}\Rainmeter\ytm_*.json*"
+Type: files; Name: "{userappdata}\Rainmeter\ytm_pear_bridge.log*"
+Type: filesandordirs; Name: "{app}\logs"
+Type: files; Name: "{app}\update_skip.txt"
 Type: files; Name: "{userappdata}\Rainmeter\YTMHotkeys.exe.old*"
 
 [Files]
@@ -169,9 +176,10 @@ Source: "..\version.json"; DestDir: "{app}"; Flags: ignoreversion
 ; Custom Rainmeter 64-bit plugins
 Source: "..\plugins\*.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"; Flags: ignoreversion
 
-; Bundled WebNowPlaying.dll (MIT-licensed Rainmeter adapter fetched during build)
+; Bundled WebNowPlaying.dll (MIT-licensed Rainmeter adapter fetched during build). Other skins use it too: a newer one
+; is not replaced, and the uninstaller leaves it (see CurUninstallStepChanged).
 #if FileExists("vendor\WebNowPlaying.dll")
-Source: "vendor\WebNowPlaying.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"; Flags: ignoreversion
+Source: "vendor\WebNowPlaying.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"
 #endif
 
 ; Standalone publishable browser extension (kept locally for easy unpacked install / offline fallback)
@@ -505,19 +513,56 @@ begin
     MsgBox(CustomMessage('UninstHotkeysKept'), mbInformation, MB_OK);
 end;
 
+// Rainmeter.ini has a section for every skin, with Active=1 or higher while the skin is shown. It also names skins
+// that were never there: a new Rainmeter lists its own, but does not bring them when it finds a skins folder.
+function OtherSkinsShown(): Boolean;
+var
+  Lines: TStringList;
+  Line, Skin, SkinsFolder: String;
+  I: Integer;
+begin
+  Result := False;
+  Skin := '';
+  SkinsFolder := ExtractFileDir(SkinDir(''));
+  Lines := TStringList.Create;
+  try
+    try
+      Lines.LoadFromFile(ExpandConstant('{userappdata}\Rainmeter\Rainmeter.ini'));
+      for I := 0 to Lines.Count - 1 do
+      begin
+        Line := Lowercase(Trim(Lines[I]));
+        if Pos('[', Line) = 1 then
+          Skin := Copy(Line, 2, Length(Line) - 2)
+        else if (Pos('active=', Line) = 1) and (Line <> 'active=0') and (Skin <> 'ytmusictaskbar') and
+          (Pos('ytmusictaskbar\', Skin) <> 1) and DirExists(SkinsFolder + '\' + Skin) then
+          Result := True;
+      end;
+    except
+      Log('Rainmeter.ini cannot be read: ' + GetExceptionMessage);
+    end;
+  finally
+    Lines.Free;
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Exe: String;
+  Exe, SharedPlugin: String;
   ResultCode: Integer;
 begin
+  // Other skins may need this plugin, so it is out of the way while the files are deleted
+  SharedPlugin := ExpandConstant('{userappdata}\Rainmeter\Plugins\WebNowPlaying.dll');
   if CurUninstallStep = usUninstall then
   begin
     RainmeterWasOpen := (FindWindowByClassName('DummyRainWClass') <> 0);
     RemoveAdminHelper();
+    RenameFile(SharedPlugin, SharedPlugin + '.keep');
   end
-  // uninstall_cleanup.ps1 has closed Rainmeter; the user may have other skins in it
-  else if (CurUninstallStep = usPostUninstall) and RainmeterWasOpen then
+  else if CurUninstallStep = usPostUninstall then
   begin
+    RenameFile(SharedPlugin + '.keep', SharedPlugin);
+    // uninstall_cleanup.ps1 has closed Rainmeter. It comes back only for other skins: without any it shows an error.
+    if not RainmeterWasOpen or not OtherSkinsShown() then Exit;
     Exe := ExpandConstant('{commonpf64}\Rainmeter\Rainmeter.exe');
     if not FileExists(Exe) then Exe := ExpandConstant('{commonpf32}\Rainmeter\Rainmeter.exe');
     if not FileExists(Exe) then Exit;

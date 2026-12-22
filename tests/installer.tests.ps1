@@ -31,10 +31,13 @@ $new = Get-Content "$repoRoot\version.json" -Raw | ConvertFrom-Json
 $plugins = @($new.components.PSObject.Properties | Where-Object { $_.Name -like "*Plugin" } | ForEach-Object { $_.Value })
 $app = "$env:LOCALAPPDATA\YTMusicTaskbar"
 $data = "$env:APPDATA\Rainmeter"
-$skin = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Rainmeter\Skins\YTMusicTaskbar"
+$skins = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Rainmeter\Skins"
+$skin = "$skins\YTMusicTaskbar"
 $settings = "$skin\@Resources\Settings.inc"
 $launcher = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\YTMusicPearBridge.vbs"
 $installLog = "$app\logs\install.log"
+$logs = Join-Path ([IO.Path]::GetTempPath()) "ytm-installer-tests" # shown when a check fails
+New-Item -ItemType Directory -Force $logs | Out-Null
 $rainmeter = "$env:ProgramFiles\Rainmeter\Rainmeter.exe"
 $hasRainmeter = Test-Path $rainmeter
 
@@ -62,6 +65,24 @@ function Get-BridgeStatus {
 function Test-WidgetLoaded {
   $owner = Get-NetTCPConnection -LocalPort 8975 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess
   return ($owner -and (Get-Process -Id $owner).Name -eq "Rainmeter")
+}
+
+Add-Type -Namespace YtmTest -Name User32 -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string className, string title);'
+function Test-SkinShown([string]$file) { return [YtmTest.User32]::FindWindow("RainmeterMeterWindow", $file) -ne [IntPtr]::Zero }
+function Invoke-Uninstall([string]$log) {
+  Copy-Item $installLog "$logs\install-$log" -Force
+  return Invoke-Setup "$app\unins000.exe" @("/LOG=`"$logs\uninstall-$log`"")
+}
+function Get-LeftFiles {
+  $places = @("$data\ytm_*", "$data\YTMHotkeys.exe*", "$data\*.cmd", "$data\*.mjs", $app, $skin, $launcher, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YTMusicTaskbar", "$data\Plugins\*.keep") + @($plugins | ForEach-Object { "$data\Plugins\$_" })
+  $left = @(Get-Item $places -Force -ErrorAction SilentlyContinue)
+  $left += @($left | Where-Object { $_.PSIsContainer } | Get-ChildItem -Recurse -Force)
+  return ($left | ForEach-Object { $_.FullName }) -join ", "
+}
+# The uninstaller ends a moment before its copy in the TEMP folder, which does the work
+function Assert-NothingLeft {
+  $null = Wait-For { -not (Get-LeftFiles) }
+  Assert-Eq (Get-LeftFiles) "" "nothing is left"
 }
 
 Write-Host "=== 1. First installation, with the last release ==="
@@ -109,24 +130,45 @@ try {
   Stop-Process -Id $busy.Id -Force -ErrorAction SilentlyContinue
 }
 
-Write-Host "=== 3. Uninstalling ==="
+Write-Host "=== 3. Uninstalling, with another skin on the screen ==="
+$other = "$skins\Other\Other.ini"
 if ($hasRainmeter) {
+  New-Item -ItemType Directory -Force "$skins\Other" | Out-Null
+  Set-Content $other "[Rainmeter]`r`nUpdate=1000`r`n[Text]`r`nMeter=String`r`nText=Other skin" -Encoding Unicode
+  & $rainmeter !RefreshApp # finds the new skin
+  Start-Sleep -Seconds 3
+  & $rainmeter !ActivateConfig "Other" "Other.ini"
   # Once the queue was opened, Rainmeter keeps its plugin loaded until it ends
   & $rainmeter !ActivateConfig "YTMusicTaskbar\Queue" "Queue.ini"
   Start-Sleep -Seconds 3
-  Assert-True (Test-WidgetLoaded) "the widget runs with the queue open"
+  Assert-True ((Test-WidgetLoaded) -and (Test-SkinShown "$skin\Queue\Queue.ini") -and (Test-SkinShown $other)) "the widget, its queue and the other skin are shown"
 }
-$uninstallLog = Join-Path ([IO.Path]::GetTempPath()) "ytm-uninstall.log"
-Assert-Eq (Invoke-Setup "$app\unins000.exe" @("/LOG=`"$uninstallLog`"")) 0 "the uninstaller ends without an error"
+Assert-Eq (Invoke-Uninstall "3.log") 0 "the uninstaller ends without an error"
 Assert-True (-not (Get-BridgeStatus)) "the bridge is stopped"
-$left = @("$data\ytm_pear_bridge.mjs", "$data\YTMHotkeys.exe", "$skin\YTMusicTaskbar.ini", "$app\post_install.ps1", $launcher, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YTMusicTaskbar") + @($plugins | ForEach-Object { "$data\Plugins\$_" }) | Where-Object { Test-Path $_ }
-Assert-Eq ($left -join ", ") "" "no program files are left"
-if ($hasRainmeter) { Assert-True (Wait-For { Get-Process Rainmeter -ErrorAction SilentlyContinue }) "Rainmeter runs again, for other skins" }
+Assert-NothingLeft
+Assert-True (Test-Path "$data\Plugins\WebNowPlaying.dll") "WebNowPlaying stays, because other skins use it"
+if ($hasRainmeter) {
+  Assert-True (Wait-For { Test-SkinShown $other }) "Rainmeter shows the other skin again"
+
+  Write-Host "=== 4. The same without another skin ==="
+  & $rainmeter !Quit
+  Wait-Process -Name Rainmeter -Timeout 10 -ErrorAction SilentlyContinue
+  Remove-Item "$skins\Other" -Recurse
+  Assert-Eq (Invoke-Setup $NewSetup @("/COMPONENTS=core")) 0 "Setup ends without an error"
+  Assert-True (Wait-For { Test-WidgetLoaded }) "the widget runs"
+  Assert-Eq (Invoke-Uninstall "4.log") 0 "the uninstaller ends without an error"
+  Assert-NothingLeft
+  Start-Sleep -Seconds 2
+  Assert-True (-not (Get-Process Rainmeter -ErrorAction SilentlyContinue)) "Rainmeter stays closed, because it has nothing to show"
+  # Rainmeter 5.0.1 crashes when the only skin folder has no skin in it
+  $p = Start-Process $rainmeter -PassThru
+  $null = $p.Handle
+  Assert-True (-not $p.WaitForExit(4000)) "Rainmeter does not crash at its next start"
+  Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+}
 
 if ($fail) {
-  foreach ($file in $installLog, $uninstallLog) {
-    if ($file -and (Test-Path $file)) { Write-Host "`n--- $file ---"; Get-Content $file }
-  }
+  foreach ($file in Get-ChildItem $logs -Filter *.log) { Write-Host "`n--- $($file.Name) ---"; Get-Content $file.FullName }
   Write-Host "`n--- programs that crashed ---"
   Get-WinEvent -FilterHashtable @{ LogName = "Application"; ProviderName = "Application Error"; StartTime = (Get-Date).AddMinutes(-15) } -ErrorAction SilentlyContinue | ForEach-Object { $_.Message }
 }

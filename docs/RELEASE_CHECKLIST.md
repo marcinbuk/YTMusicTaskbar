@@ -11,6 +11,7 @@ Run locally (or confirm the GitHub Actions **CI** workflow is green on the targe
 - [ ] `powershell -ExecutionPolicy Bypass -File .\tools\sync_version.ps1 -Check` prints `VERSION SYNC OK`
 - [ ] `node --test "tests/*.test.mjs"` passes (every suite, with `$env:YTM_TEST_WINDOWS = '1'` set)
 - [ ] All PowerShell test suites pass (`updater`, `report_bug`, `kodi_migration`, `taskbartop_plugin`, `wallpaper_plugin`, `queue_plugin`)
+- [ ] The CI step **Install, update and uninstall** is green: it installs the last release, updates it silently to this version and removes it (`tests\installer.tests.ps1`; on other computers it skips itself)
 - [ ] On the maintainer's PC: `.\tools\sync_live_to_repo.ps1 -Mode Check` prints `PARITY OK` and `.\tools\verify_desktop.ps1` passes
 - [ ] Built artifacts exist in `dist/`: `YTMusicTaskbar-Setup-v<ver>.exe`, `YTMusicTaskbar-Bridge-v<ext>.zip`, `script.ytmusictaskbar.pip-<kodi>.zip`, and `SHA256SUMS.txt` matches every file
 

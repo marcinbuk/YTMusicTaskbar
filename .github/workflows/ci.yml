@@ -119,3 +119,24 @@ jobs:
             & powershell -NoProfile -ExecutionPolicy Bypass -File $s.File @($s.Args)
             if ($LASTEXITCODE -ne 0) { throw "$($s.File) failed with exit code $LASTEXITCODE" }
           }
+
+      # Updates reach people by themselves, so this is done for real: the last release, a silent update, uninstalling
+      - name: Install Rainmeter
+        shell: powershell
+        continue-on-error: true
+        run: choco install rainmeter --yes --no-progress
+
+      - name: Install, update and uninstall
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --pattern "YTMusicTaskbar-Setup-v*.exe" --dir "$env:RUNNER_TEMP\last-release"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File installer\build_installer.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $old = (Get-ChildItem "$env:RUNNER_TEMP\last-release\*.exe" | Select-Object -First 1).FullName
+          $new = (Get-ChildItem dist\YTMusicTaskbar-Setup-v*.exe | Select-Object -First 1).FullName
+          & powershell -NoProfile -ExecutionPolicy Bypass -File tests\installer.tests.ps1 -OldSetup $old -NewSetup $new
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

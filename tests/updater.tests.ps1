@@ -38,7 +38,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($updater, [ref]
 Assert-Eq $errors.Count 0 "ytm_updater.ps1 parses"
 $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
 foreach ($fn in $functions) {
-  if ($fn.Name -in @("Parse-SemVer", "Verify-Sha256")) { . ([scriptblock]::Create($fn.Extent.Text)) }
+  if ($fn.Name -in @("Parse-SemVer", "Verify-Sha256", "Get-ShortNotes")) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
 
 Write-Host "=== 1. Parse-SemVer ==="
@@ -47,6 +47,11 @@ Assert-Eq ([string](Parse-SemVer " V1.2 ")) "1.2" "spaces and capital V"
 Assert-Eq ([string](Parse-SemVer "2.5.0-beta.1")) "2.5.0" "pre-release suffix"
 Assert-Eq ([string](Parse-SemVer "latest")) "0.0.0" "not a version"
 Assert-True ((Parse-SemVer "2.4.10") -gt (Parse-SemVer "2.4.9")) "2.4.10 is newer than 2.4.9 (numbers, not text)"
+
+Write-Host "=== 1b. Release notes in the question ==="
+$bullet = [string][char]0x2022
+Assert-Eq (Get-ShortNotes "## Repairs`r`n`r`n- **They wait.** See [the page](https://x.test/y) and ``a.cmd```r`n") "Repairs`n`n$bullet They wait. See the page and a.cmd" "no marks of Markdown"
+Assert-Eq (Get-ShortNotes ("word " * 9) 22) ("word word word word" + [char]0x2026) "a long text ends with a whole word"
 
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ytm-updater-test-" + [Guid]::NewGuid().ToString("N").Substring(0, 8))
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null

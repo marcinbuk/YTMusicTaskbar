@@ -101,6 +101,14 @@ function Set-SkippedVersion {
     Set-Content -Path $skipFile -Value $Version -Encoding ASCII -ErrorAction SilentlyContinue
 }
 
+# The start of the release notes for the question: without the marks of Markdown, and no word cut in half
+function Get-ShortNotes {
+    param([string]$Text, [int]$Max = 480)
+    $t = $Text.Trim() -replace "`r", "" -replace '(?m)^#+\s*', '' -replace '(?m)^[-*]\s+', "• " -replace '\*\*|`', '' -replace '\[([^\]]+)\]\([^)]+\)', '$1'
+    if ($t.Length -le $Max) { return $t }
+    return ($t.Substring(0, $Max) -replace '\s+\S*$', '') + "…"
+}
+
 $onTop = [int]0x40000 # MB_TOPMOST: the box comes a moment after the click and must not open behind other windows
 function Show-Msg {
     param([string]$Text, [string]$Title = "YTMusicTaskbar — Updates", [string]$Icon = "Information")
@@ -254,8 +262,7 @@ if ($wait) {
 
 # Prompt user in Prompt / Manual modes
 if ($Mode -ne "Auto") {
-    $notes = ([string]$rel.body).Trim()
-    if ($notes.Length -gt 480) { $notes = $notes.Substring(0, 480) + "..." }
+    $notes = Get-ShortNotes ([string]$rel.body)
     $msg = "YTMusicTaskbar v$remoteVerStr is available (you have v$localVerStr).`n`n$notes`n`nDownload it, verify the SHA-256 checksum, and install the update now?"
     if (-not (Ask-YesNo $msg)) {
         Write-UpdLog "User declined update to v$remoteVerStr."

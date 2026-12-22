@@ -39,6 +39,8 @@ Environment: a Windows machine with the **previous released version** installed,
 - [ ] **Pre-upgrade state recorded:** custom values in `Settings.inc` (e.g. `WallpaperMode`, `AutoUpdate`, `TmdbApiKey`), custom `Local.inc`, and Kodi PiP settings (`settings.xml`) + custom dragged window position (`okienko.json`)
 - [ ] **Interactive upgrade:** run the new `YTMusicTaskbar-Setup-v<ver>.exe` over the existing install; verify the installer remembers previously selected components (does not unexpectedly enable Kodi if it was unchecked) and pre-selects the current `WallpaperMode`
 - [ ] **Silent updater path:** verify `ytm_updater.ps1 -Mode Auto` defers while music is playing or a fullscreen app/game is active, verifies `SHA256SUMS.txt`, and upgrades cleanly with `/VERYSILENT /NORESTART /SUPPRESSMSGBOXES` when idle
+- [ ] **Silent update keeps the user's choices:** what was closed, turned off or removed before the update (YouTube Music, its start at sign-in, Rainmeter, the bridge at startup) is still so afterwards
+- [ ] **Running administrator helper:** a silent update finishes while `YTMHotkeys.exe` runs as administrator (task `YTMusicHotkeysAdmin`)
 - [ ] **User files preserved:** `Settings.inc` and `Local.inc` retain all custom values and UTF-16 LE encoding
 - [ ] **Old plugin DLL cleanup:** previous DLL versions listed under `[InstallDelete]` in `installer/YTMusicTaskbar.iss` are removed from `%APPDATA%\Rainmeter\Plugins\`, and Rainmeter loads only the current DLLs named in `version.json`
 - [ ] **Version reported accurately:** `%APPDATA%\Rainmeter\version.json` and `%LOCALAPPDATA%\YTMusicTaskbar\version.json` show the new version; **Check for updates** reports up to date (no update loop)
@@ -72,4 +74,5 @@ Test with `YTMusicTaskbar Bridge` (either Chrome Web Store package or unpacked f
 
 - [ ] Uninstall via **Windows Settings → Apps → Installed apps → YTMusicTaskbar → Uninstall**
 - [ ] Running bridge/hotkeys stop cleanly, `Startup\YTMusicPearBridge.vbs` is removed, and the user's original Windows wallpaper is restored if playback was active
+- [ ] **Administrator helper, if it was set up:** uninstalling asks for permission once and removes the task `YTMusicHotkeysAdmin` and the folder `%ProgramFiles%\YTMusicTaskbar`
 - [ ] Re-running `ytm_report_bug.ps1 -DryRun` before uninstall verifies diagnostic ZIP redacts user account name, `TmdbApiKey`, tokens, and cookies

@@ -100,8 +100,11 @@
   });
 
   let extVersion = "";
+  let fromStore = false; // the browser fetches updates from a store; a copy loaded from a folder has no update_url
   try {
-    extVersion = chrome.runtime.getManifest()?.version || "";
+    const manifest = chrome.runtime.getManifest();
+    extVersion = manifest?.version || "";
+    fromStore = Boolean(manifest?.update_url);
   } catch {}
   if (extVersion) {
     versionLabel.textContent = `v${extVersion}`;
@@ -115,6 +118,7 @@
   let appChecked = false;
   let latest = null; // newest GitHub release: { app, ext, setupUrl, setupName }
   let latestChecked = false;
+  let storeUpdate = ""; // the newer version that the store already offers
 
   async function sendMsg(payload) {
     try {
@@ -340,8 +344,10 @@
 
   function renderVersions() {
     if (latest?.ext && extVersion) {
-      const newer = cmpVer(latest.ext, extVersion) > 0;
-      setVerState(verExtState, newer, newer ? t("updateAvailable", [latest.ext]) : t("upToDate"));
+      // A new version is on GitHub days before the store has it, and until then there is nothing to update to
+      const offered = fromStore ? storeUpdate : latest.ext;
+      const newer = cmpVer(offered, extVersion) > 0;
+      setVerState(verExtState, newer, newer ? t("updateAvailable", [offered]) : t("upToDate"));
       updateExtBtn.hidden = !newer;
     } else {
       setVerState(verExtState, false, latestChecked && !latest ? t("cantCheck") : "");
@@ -410,11 +416,13 @@
     updateExtBtn.disabled = true;
     updateExtBtn.setAttribute("aria-busy", "true");
     updateExtBtn.textContent = t("updating") || "Updating…";
-    let status = "";
-    try {
-      const r = await chrome.runtime.requestUpdateCheck();
-      status = r?.status || "";
-    } catch {}
+    let status = storeUpdate ? "update_available" : "";
+    if (!status) {
+      try {
+        const r = await chrome.runtime.requestUpdateCheck();
+        status = r?.status || "";
+      } catch {}
+    }
     if (status === "update_available") {
       // Chrome downloads the update; restart the extension to switch to it
       try {
@@ -521,6 +529,12 @@
   (async () => {
     latest = await loadLatest(false);
     latestChecked = true;
+    renderVersions();
+    if (!fromStore || cmpVer(latest?.ext, extVersion) <= 0) return;
+    try {
+      const r = await chrome.runtime.requestUpdateCheck();
+      if (r?.status === "update_available") storeUpdate = r.version || latest.ext;
+    } catch {}
     renderVersions();
   })();
 })();

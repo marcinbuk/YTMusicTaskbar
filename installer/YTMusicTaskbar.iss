@@ -493,14 +493,33 @@ begin
 end;
 
 // The helper for games that run as administrator has these rights itself, so removing it takes them too
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+procedure RemoveAdminHelper();
 var
   ResultCode: Integer;
 begin
-  if (CurUninstallStep <> usUninstall) or UninstallSilent() then Exit;
+  if UninstallSilent() then Exit;
   if not Exec('schtasks.exe', '/Query /TN "YTMusicHotkeysAdmin"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
   if ResultCode <> 0 then Exit;
   MsgBox(CustomMessage('UninstHotkeys'), mbInformation, MB_OK);
   if not ShellExec('runas', ExpandConstant('{userappdata}\Rainmeter\DisableAdminGameHotkeys.cmd'), '', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     MsgBox(CustomMessage('UninstHotkeysKept'), mbInformation, MB_OK);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Exe: String;
+  ResultCode: Integer;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    RainmeterWasOpen := (FindWindowByClassName('DummyRainWClass') <> 0);
+    RemoveAdminHelper();
+  end
+  // uninstall_cleanup.ps1 has closed Rainmeter; the user may have other skins in it
+  else if (CurUninstallStep = usPostUninstall) and RainmeterWasOpen then
+  begin
+    Exe := ExpandConstant('{commonpf64}\Rainmeter\Rainmeter.exe');
+    if not FileExists(Exe) then Exe := ExpandConstant('{commonpf32}\Rainmeter\Rainmeter.exe');
+    if FileExists(Exe) then Exec(Exe, '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+  end;
 end;

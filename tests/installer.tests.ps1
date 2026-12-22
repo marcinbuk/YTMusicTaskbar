@@ -35,7 +35,8 @@ $skin = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "Rainmeter\Skins
 $settings = "$skin\@Resources\Settings.inc"
 $launcher = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup\YTMusicPearBridge.vbs"
 $installLog = "$app\logs\install.log"
-$hasRainmeter = Test-Path "$env:ProgramFiles\Rainmeter\Rainmeter.exe"
+$rainmeter = "$env:ProgramFiles\Rainmeter\Rainmeter.exe"
+$hasRainmeter = Test-Path $rainmeter
 
 function Invoke-Setup([string]$exe, [string[]]$options = @()) {
   $p = Start-Process -FilePath $exe -ArgumentList (@("/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART") + $options) -PassThru
@@ -109,10 +110,16 @@ try {
 }
 
 Write-Host "=== 3. Uninstalling ==="
+if ($hasRainmeter) {
+  # Once the queue was opened, Rainmeter keeps its plugin loaded until it ends
+  & $rainmeter !ActivateConfig "YTMusicTaskbar\Queue" "Queue.ini"
+  Start-Sleep -Seconds 3
+}
 Assert-Eq (Invoke-Setup "$app\unins000.exe") 0 "the uninstaller ends without an error"
 Assert-True (-not (Get-BridgeStatus)) "the bridge is stopped"
 $left = @("$data\ytm_pear_bridge.mjs", "$data\YTMHotkeys.exe", "$skin\YTMusicTaskbar.ini", "$app\post_install.ps1", $launcher, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YTMusicTaskbar") + @($plugins | ForEach-Object { "$data\Plugins\$_" }) | Where-Object { Test-Path $_ }
 Assert-Eq ($left -join ", ") "" "no program files are left"
+if ($hasRainmeter) { Assert-True (Wait-For { Get-Process Rainmeter -ErrorAction SilentlyContinue }) "Rainmeter runs again, for other skins" }
 
 if ($fail -and (Test-Path $installLog)) {
   Write-Host "`n--- install.log ---"

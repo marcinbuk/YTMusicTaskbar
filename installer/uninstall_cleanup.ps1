@@ -2,8 +2,8 @@
 <#
 .SYNOPSIS
     Clean uninstaller helper for YTMusicTaskbar.
-    Stops background bridge/hotkeys, deactivates Rainmeter skin, removes startup shortcut,
-    and restores original Pear Desktop app.asar from app.asar.orig backup.
+    Stops background bridge/hotkeys, deactivates the Rainmeter skin and closes Rainmeter, removes the startup
+    shortcut, and restores original Pear Desktop app.asar from app.asar.orig backup.
 #>
 param(
     [string]$RainmeterAppData = "$env:APPDATA\Rainmeter",
@@ -29,13 +29,17 @@ function Find-NodeExe {
     return $null
 }
 
-# 1. Deactivate Rainmeter skin & child popups
+# 1. Deactivate Rainmeter skin & child popups, then close Rainmeter: once the queue was opened, it keeps that plugin
+# loaded until it ends, and Windows does not delete a loaded file. The uninstaller starts Rainmeter again at the end.
 $rmExe = Find-RainmeterExe
 if ($rmExe -and -not $DryRun) {
     foreach ($cfg in @("YTMusicTaskbar", "YTMusicTaskbar\Queue", "YTMusicTaskbar\Kodi", "YTMusicTaskbar\Streams", "YTMusicTaskbar\TitleTip", "YTMusicTaskbar\Volume")) {
         & $rmExe !DeactivateConfig $cfg 2>$null
     }
     Start-Sleep -Milliseconds 500
+    & $rmExe !Quit 2>$null
+    Wait-Process -Name "Rainmeter" -Timeout 8 -ErrorAction SilentlyContinue
+    Get-Process -Name "Rainmeter" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
 # 2. Stop running bridge, hotkeys, and Pear Desktop

@@ -60,8 +60,9 @@ function New-Sandbox {
     $script:old = New-Picture "$pictures\old wallpaper.jpg" "DarkRed" "old"
     $script:new = New-Picture "$pictures\new (1) [$([char]0x017C)].jpg" "DarkGreen" "new"
     $script:newer = New-Picture "$pictures\newer.png" "DarkBlue" "newer"
-    $script:cover1 = New-Picture "$box\covers\cover1.png" "Purple" "cover 1"
-    $script:cover2 = New-Picture "$box\covers\cover2.png" "Orange" "cover 2"
+    # WebNowPlaying writes the covers to %TEMP%
+    $script:cover1 = New-Picture "$temp\cover1.png" "Purple" "cover 1"
+    $script:cover2 = New-Picture "$temp\cover2.png" "Orange" "cover 2"
 }
 
 # What an earlier version of the plugin left behind: the wallpaper from its very first run
@@ -279,6 +280,72 @@ Test-Case "closing Rainmeter while music plays brings the wallpaper back" {
 Test-Case "closing Rainmeter keeps a wallpaper changed while music was playing" {
     $s = Invoke-Widget "user:$old" "start" "play:$cover1" "user:$new" "exit"
     Assert-Shows $s[4] $new
+}
+
+Test-Case "closing Rainmeter while Windows is still changing the wallpaper" {
+    $s = Invoke-Widget "user:$new" "start" "play:$cover1" "slow:3500" "begin:$cover2" "exit" "wait:1500"
+    Assert-Shows $s[6] $new
+}
+
+Test-Case "refreshing the skin while Windows is still changing the wallpaper" {
+    $s = Invoke-Widget "user:$new" "start" "play:$cover1" "slow:3500" "begin:$cover2" "refresh" "wait:1500" "pause" "exit"
+    Assert-Cover $s[6]
+    Assert-Shows $s[7] $new
+}
+
+Test-Case "covers come from WebNowPlaying in the form file://<folder>/<file>" {
+    $jpg = New-Picture "$temp\cover.jpg" "Navy" "jpg"
+    $s = Invoke-Widget "user:$new" "start" "play:file://$temp/cover1.png" "play:$($jpg.ToUpper())" "pause" "exit"
+    Assert-Cover $s[2]
+    Assert-Cover $s[3]
+}
+
+# One session for all of them: whatever is refused leaves the user's wallpaper on the desktop
+function Assert-Refused {
+    param([hashtable]$Covers)
+    $names = @($Covers.Keys | Sort-Object)
+    $steps = @($names | ForEach-Object { "begin:$($Covers[$_])"; "wait:700" })
+    $s = Invoke-Widget "user:$new" "start" @steps "play:$cover1" "exit"
+    for ($i = 0; $i -lt $names.Count; $i++) {
+        $path = $s[3 + 2 * $i].Path
+        Assert-True ($path -eq $new) "$($names[$i]): the desktop shows '$path'"
+    }
+    Assert-Cover $s[2 + 2 * $names.Count] # the plugin still works
+}
+
+Test-Case "a path that does not lead to the folder of the covers is not opened" {
+    $outside = New-Picture "$box\covers\outside.png" "Red" "outside"
+    Assert-Refused @{
+        "another folder" = $outside
+        "a detour"       = "$temp\..\..\..\covers\outside.png"
+        "a detour back"  = "$temp\..\Temp\cover1.png"
+        "a device path"  = "\\?\$cover1"
+        "a device URI"   = "file:////?/$($cover1.Replace('\', '/'))"
+        "another PC"     = "\\localhost\$($cover1.Replace(':', '$'))"
+    }
+}
+
+Test-Case "a file that is not a cover is not drawn" {
+    $bmp = New-Object System.Drawing.Bitmap 320, 200
+    $bmp.Save("$temp\bmp.png", [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $bmp.Save("$temp\tiff.png", [System.Drawing.Imaging.ImageFormat]::Tiff)
+    $bmp.Dispose()
+    # A few KB that become 40 million pixels, or a picture that is only very wide
+    foreach ($size in (8000, 5000), (8200, 40)) {
+        $bmp = New-Object System.Drawing.Bitmap $size[0], $size[1], ([System.Drawing.Imaging.PixelFormat]::Format1bppIndexed)
+        $bmp.Save("$temp\$($size[0]).png", [System.Drawing.Imaging.ImageFormat]::Png)
+        $bmp.Dispose()
+    }
+    $file = [IO.File]::OpenWrite((Copy-Item -LiteralPath $cover1 -Destination "$temp\long.png" -PassThru).FullName)
+    $file.SetLength(21MB)
+    $file.Dispose()
+    Assert-Refused @{
+        "BMP"             = "$temp\bmp.png"
+        "TIFF"            = "$temp\tiff.png"
+        "too many pixels" = "$temp\8000.png"
+        "too wide"        = "$temp\8200.png"
+        "a file of 21 MB" = "$temp\long.png"
+    }
 }
 
 Test-Case "the menu switch turns the cover off and on again" {

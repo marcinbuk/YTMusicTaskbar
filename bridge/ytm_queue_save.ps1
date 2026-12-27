@@ -8,7 +8,6 @@
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Net.Http
 
 Add-Type @"
 using System;
@@ -231,12 +230,8 @@ try {
         $script:submitted = $true
         $fc = if ($cb -ne $null -and $cb.Checked) { "1" } else { "0" }
         try {
-            $client = New-Object System.Net.Http.HttpClient
-            $client.Timeout = [TimeSpan]::FromSeconds(4)
-            $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, "http://127.0.0.1:$Port/queue/save?title=$([Uri]::EscapeDataString($name))&fromCur=$fc")
-            $req.Headers.Add("X-YTM-Bridge", "1")
-            $client.SendAsync($req).Wait(3000) | Out-Null
-            $client.Dispose()
+            . (Join-Path $PSScriptRoot "ytm_auth.ps1")
+            Invoke-YtmBridge "/queue/save?title=$([Uri]::EscapeDataString($name))&fromCur=$fc" -Port $Port -TimeoutMs 3000 | Out-Null
         } catch {}
         $form.Close()
     }

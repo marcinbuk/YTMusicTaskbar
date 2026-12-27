@@ -39,11 +39,11 @@ $components = (Get-Content (Join-Path $repoRoot "version.json") -Raw | ConvertFr
 # There is no __chkstk without the CRT, so every stack frame must stay below one 4 KB page.
 $smallFrames = @("-funwind-tables", "-Wframe-larger-than=4000")
 $targets = [ordered]@{
-    queue      = @{ Src = "YTMQueue.c";   Libs = @("k19_k32", "k19_u32", "k19_sh32", "k19_ws2"); Name = $components.queuePlugin;   Flags = @("-Wno-unused-function", "-Wno-missing-field-initializers") }
+    queue      = @{ Src = "YTMQueue.c";   Libs = @("k19_k32", "k19_u32", "k19_sh32", "k19_ws2", "k19_adv", "k19_ip"); Name = $components.queuePlugin; Flags = $smallFrames + @("-Wno-unused-function", "-Wno-missing-field-initializers") }
     wall       = @{ Src = "YTMWall.c";    Libs = @("wk32", "wu32", "wadv", "wgdi");              Name = $components.wallPlugin;    Flags = $smallFrames }
     taskbartop = @{ Src = "TaskbarTop.c"; Libs = @("tk32", "tu32");                              Name = $components.topPlugin;     Flags = $smallFrames }
     keyskip    = @{ Src = "YTMKeySkip.c"; Libs = @("ksk32", "ksu32");                            Name = $components.keySkipPlugin; Flags = $smallFrames }
-    hotkeys    = @{ Src = "YTMHotkeys.c"; Libs = @("hk_k32", "hk_u32", "hk_adv", "hk_ws2");    Name = "YTMHotkeys.exe";              Flags = $smallFrames }
+    hotkeys    = @{ Src = "YTMHotkeys.c"; Libs = @("hk_k32", "hk_u32", "hk_adv", "hk_ws2");    Name = "YTMHotkeys.exe";              Flags = $smallFrames + @("-Wno-unused-function") }
 }
 
 $names = @($Plugin | ForEach-Object { $_ -split '[,\s]+' } | Where-Object { $_ })

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { SONG, liteQueue, queueTitles, sleep, startBridge, waitFor, wnpPlayer } from "./bridge_harness.mjs";
+import { SONG, control, liteQueue, queueTitles, sleep, startBridge, waitFor, wnpPlayer } from "./bridge_harness.mjs";
 
 // Windows stops every program while the PC sleeps. NtSuspendProcess does the same to the bridge alone.
 function suspendProcess(pid, ms) {
@@ -47,13 +47,11 @@ describe("the bridge", { concurrency: 4 }, () => {
         skin = path.join(skins, "YTMusicTaskbar");
         fs.mkdirSync(path.join(skin, "@Resources"), { recursive: true });
         fs.writeFileSync(path.join(skin, "YTMusicTaskbar.ini"), "");
-        fs.mkdirSync(path.join(roaming, "Rainmeter"));
         fs.writeFileSync(path.join(roaming, "Rainmeter", "Rainmeter.ini"), Buffer.from(`\ufeff[Rainmeter]\r\nSkinPath=${skins}\\\r\nTrayIcon=0\r\n`, "utf16le"));
       },
     });
     // The rows of the Kodi popup are a file in that folder
-    const res = await fetch(`http://127.0.0.1:${b.lockPort}/kodi/related/tab?t=hist`, { headers: { "x-ytm-bridge": "1" } });
-    assert.equal(res.status, 200);
+    await control(b, "/kodi/related/tab?t=hist");
     await waitFor(() => fs.existsSync(path.join(skin, "@Resources", "KodiData.inc")), 5000, "KodiData.inc in the skin folder");
   });
 
@@ -327,8 +325,7 @@ describe("the bridge", { concurrency: 4 }, () => {
     fs.writeFileSync(path.join(helpers, "ytm_kodi_search.ps1"),
       "param([int]$Port, [string]$Initial, [int]$OffsetX)\r\n[IO.File]::WriteAllText(\"$PSScriptRoot\\ran.txt\", \"$Port\")\r\nexit 3\r\n");
     const b = await startBridge(t, { env: { YTM_HELPER_DIR: helpers } });
-    const res = await fetch(`http://127.0.0.1:${b.lockPort}/kodi/search/prompt`, { headers: { "X-YTM-Bridge": "1" } });
-    assert.equal(res.status, 200);
+    await control(b, "/kodi/search/prompt");
     assert.equal(await waitFor(() => fs.existsSync(ran) && fs.readFileSync(ran, "utf8"), 15000, "the search box script to run"), String(b.lockPort));
     await waitFor(() => b.logText().includes("Kodi search box: PowerShell ended with code 3"), 5000, "the failure in the log");
   });

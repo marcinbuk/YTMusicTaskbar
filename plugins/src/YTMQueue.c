@@ -28,8 +28,10 @@ typedef LRESULT (__stdcall *WNDPROC)(HWND, UINT, WPARAM, LPARAM);
 #define SOCK_STREAM 1
 #define SOL_SOCKET 0xFFFF
 #define SO_EXCLUSIVEADDRUSE ((int)(~0x0004))
+#define SO_SNDTIMEO 0x1005
 #define SO_RCVTIMEO 0x1006
 #define WSAETIMEDOUT 10060
+#define WSAECONNRESET 10054
 #define WAIT_OBJECT_0 0u
 #define SD_BOTH 2
 #define CP_UTF8 65001u
@@ -117,6 +119,16 @@ __declspec(dllimport) BOOL __stdcall GlobalUnlock(HANDLE hMem);
 __declspec(dllimport) HANDLE __stdcall OpenProcess(DWORD access, BOOL inherit, DWORD pid);
 __declspec(dllimport) BOOL __stdcall QueryFullProcessImageNameW(HANDLE hProcess, DWORD flags, WCHAR* path, DWORD* size);
 __declspec(dllimport) BOOL __stdcall GetModuleHandleExW(DWORD flags, LPCWSTR name, HMODULE* out);
+__declspec(dllimport) BOOL __stdcall ReadFile(HANDLE hFile, void* lpBuffer, DWORD nNumberOfBytesToRead, DWORD* lpNumberOfBytesRead, void* lpOverlapped);
+__declspec(dllimport) DWORD __stdcall GetFileType(HANDLE hFile);
+__declspec(dllimport) DWORD __stdcall ExpandEnvironmentStringsW(LPCWSTR lpSrc, WCHAR* lpDst, DWORD nSize);
+__declspec(dllimport) HANDLE __stdcall GetCurrentProcess(void);
+__declspec(dllimport) DWORD __stdcall GetCurrentProcessId(void);
+__declspec(dllimport) BOOL __stdcall OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle);
+__declspec(dllimport) BOOL __stdcall GetTokenInformation(HANDLE TokenHandle, int cls, void* info, DWORD size, DWORD* needed);
+__declspec(dllimport) BOOL __stdcall EqualSid(void* a, void* b);
+__declspec(dllimport) BYTE __stdcall SystemFunction036(void* buf, DWORD len);
+__declspec(dllimport) DWORD __stdcall GetExtendedTcpTable(void* table, DWORD* size, BOOL order, DWORD family, int cls, DWORD reserved);
 
 typedef struct {
   long x;
@@ -244,6 +256,11 @@ typedef LPCWSTR (__stdcall *RmReplaceVariablesFn)(void* rm, LPCWSTR str);
 #ifndef BROWSER_QUEUE_PORT
 #define BROWSER_QUEUE_PORT 8975
 #endif
+#ifndef WNP_PORT
+#define WNP_PORT 8974 /* WebNowPlaying.dll, another plugin in this Rainmeter */
+#endif
+
+#include "ytm_auth.h"
 
 typedef struct {
   int origIdx;
@@ -263,10 +280,18 @@ typedef struct {
   WCHAR coverId[12];
 } PlaylistItem;
 
+/* One connection, from the moment it is accepted. More than this many at once are closed right away. */
+#define MAX_CLIENTS 16
+typedef struct {
+  HANDLE thread;
+  SOCKET sock; /* INVALID_SOCKET as soon as its thread is about to close it (g_cs) */
+} ClientSlot;
+
 typedef struct {
   SOCKET listenSock;
   SOCKET clientSock;
   HANDLE serverThread;
+  ClientSlot clients[MAX_CLIENTS];
   int port;
   int connected;
   int isPear;
@@ -291,7 +316,9 @@ typedef struct {
 
 typedef struct {
   QueueChannel* ch;
+  ClientSlot* slot;
   SOCKET sock;
+  int peerPort;
 } ClientParam;
 
 /* --- v19: extra popup views (Recently played / Search results / Add to playlist) --- */
@@ -342,8 +369,6 @@ static CRITICAL_SECTION g_cs;
 static int g_csInit = 0;
 static int g_serverStarted = 0;
 static volatile int g_stopServer = 0;
-#define MAX_CLIENT_THREADS 32
-static HANDLE g_clientThreads[MAX_CLIENT_THREADS];
 static QueueChannel g_pearCh;
 static QueueChannel g_brCh;
 static int g_measureCount = 0;
@@ -366,6 +391,7 @@ static volatile int g_pipActive = 0;
 static volatile int g_pipAcked = 0;
 static volatile int g_pipThreadBusy = 0;
 static volatile int g_pipWasMin = 0;
+static volatile ULONGLONG g_pipPendingUntilMs = 0; /* after a click on the PiP button the extension may ask for a key press */
 static HANDLE g_pipThread = (HANDLE)0;
 static HWND g_lastNonRmFg = (HWND)0;
 static HWND g_pipPrevFg = (HWND)0;
@@ -505,7 +531,7 @@ static int parse_int_w(const WCHAR* s, int defVal) {
   if (*s < L'0' || *s > L'9') return defVal;
   int v = 0;
   while (*s >= L'0' && *s <= L'9') {
-    v = v * 10 + (*s - L'0');
+    if (v < 100000000) v = v * 10 + (*s - L'0');
     s++;
   }
   return neg ? -v : v;
@@ -520,7 +546,7 @@ static int parse_int_advance(const WCHAR** pp, int defVal) {
   if (*s < L'0' || *s > L'9') { *pp = s; return defVal; }
   int v = 0;
   while (*s >= L'0' && *s <= L'9') {
-    v = v * 10 + (*s - L'0');
+    if (v < 100000000) v = v * 10 + (*s - L'0');
     s++;
   }
   /* Skip optional decimal fraction (e.g. "384.00000") */
@@ -546,7 +572,7 @@ static int parse_int_a(const char* s, int len) {
   while (i < len && (s[i] == ' ' || s[i] == '\t')) i++;
   if (i < len && s[i] == '-') { neg = 1; i++; }
   while (i < len && s[i] >= '0' && s[i] <= '9') {
-    v = v * 10 + (s[i] - '0');
+    if (v < 100000000) v = v * 10 + (s[i] - '0');
     i++;
   }
   return neg ? -v : v;
@@ -629,10 +655,7 @@ static ULONGLONG parse_u64_a(const char* s, int len) {
 }
 
 static ULONGLONG unix_now_sec(void) {
-  FILETIME ft;
-  GetSystemTimeAsFileTime(&ft);
-  ULONGLONG t = (((ULONGLONG)ft.dwHighDateTime) << 32) | (ULONGLONG)ft.dwLowDateTime;
-  return t / 10000000ULL - 11644473600ULL;
+  return auth_now_sec();
 }
 
 static void utf8_to_wide(const char* src, int srcLen, WCHAR* dst, int dstCap) {
@@ -719,23 +742,28 @@ static int send_all(SOCKET s, const char* buf, int len) {
   return sent;
 }
 
-static int ws_send_text(SOCKET s, const char* text) {
-  if (s == INVALID_SOCKET) return -1;
-  int len = str_len(text);
-  BYTE hdr[4];
-  int hlen = 0;
-  hdr[0] = 0x81; /* FIN + TEXT */
+/* Often called with g_cs held, by the thread that draws the widget. Whoever does not read what we send is waited for
+   once, for a quarter of a second (SO_SNDTIMEO), and then loses the connection. */
+static int ws_send_frame(SOCKET s, int opcode, const char* data, int len) {
+  char f[1100];
+  int k = 0;
+  if (s == INVALID_SOCKET || len > 1024) return -1;
+  f[k++] = (char)(0x80 | opcode);
   if (len < 126) {
-    hdr[1] = (BYTE)len;
-    hlen = 2;
+    f[k++] = (char)len;
   } else {
-    hdr[1] = 126;
-    hdr[2] = (BYTE)((len >> 8) & 0xFF);
-    hdr[3] = (BYTE)(len & 0xFF);
-    hlen = 4;
+    f[k++] = 126;
+    f[k++] = (char)(len >> 8);
+    f[k++] = (char)(len & 0xFF);
   }
-  if (send_all(s, (const char*)hdr, hlen) < 0) return -1;
-  return send_all(s, text, len);
+  copy_mem(f + k, data, (SIZE_T)len);
+  int r = send_all(s, f, k + len);
+  if (r < 0) shutdown(s, SD_BOTH);
+  return r;
+}
+
+static int ws_send_text(SOCKET s, const char* text) {
+  return ws_send_frame(s, 1, text, str_len(text));
 }
 
 static int recv_exact(QueueChannel* ch, SOCKET s, BYTE* buf, int len) {
@@ -759,13 +787,36 @@ static int recv_exact(QueueChannel* ch, SOCKET s, BYTE* buf, int len) {
   return got;
 }
 
-static void cleanup_old_covers_dir(const WCHAR* dir) {
-  if (!dir || !dir[0]) return;
+#define FRAME_MAX 8388608ULL
+
+/* The next message, or nothing when the connection ends; the caller frees it */
+static char* read_frame(QueueChannel* ch, SOCKET c, int* opcode, int* len) {
+  BYTE h[8], mask[4];
+  if (recv_exact(ch, c, h, 2) < 0) return (char*)0;
+  *opcode = h[0] & 0x0F;
+  int masked = (h[1] & 0x80) != 0;
+  int more = (h[1] & 0x7F) == 126 ? 2 : (h[1] & 0x7F) == 127 ? 8 : 0;
+  ULONGLONG n = more ? 0ULL : (ULONGLONG)(h[1] & 0x7F);
+  if (more && recv_exact(ch, c, h, more) < 0) return (char*)0;
+  for (int i = 0; i < more; i++) n = (n << 8) | (ULONGLONG)h[i];
+  if (n > FRAME_MAX || (masked && recv_exact(ch, c, mask, 4) < 0)) return (char*)0;
+  BYTE* p = (BYTE*)HeapAlloc(GetProcessHeap(), 0, (SIZE_T)n + 1);
+  if (!p) return (char*)0;
+  if (n > 0 && recv_exact(ch, c, p, (int)n) < 0) {
+    HeapFree(GetProcessHeap(), 0, p);
+    return (char*)0;
+  }
+  for (ULONGLONG i = 0; masked && i < n; i++) p[i] ^= mask[i & 3];
+  p[n] = 0;
+  *len = (int)n;
+  return (char*)p;
+}
+
+/* Deletes covers that are older than maxAgeSec and says how many are left */
+static int delete_old_covers(const WCHAR* dir, ULONGLONG maxAgeSec, ULONGLONG maxTmpAgeSec, ULONGLONG* bytes) {
   FILETIME nowFt;
   GetSystemTimeAsFileTime(&nowFt);
   ULONGLONG now100 = (((ULONGLONG)nowFt.dwHighDateTime) << 32) | (ULONGLONG)nowFt.dwLowDateTime;
-  ULONGLONG maxAge7d = 7ULL * 86400ULL * 10000000ULL;
-  ULONGLONG maxAge1d = 86400ULL * 10000000ULL;
 
   WCHAR pat[PATH_CAP];
   wcs_copy(pat, PATH_CAP, dir);
@@ -773,8 +824,9 @@ static void cleanup_old_covers_dir(const WCHAR* dir) {
 
   WIN32_FIND_DATAW fd;
   HANDLE hf = FindFirstFileW(pat, &fd);
-  if (hf == INVALID_HANDLE_VALUE) return;
-  int keptJpg = 0;
+  *bytes = 0;
+  if (hf == INVALID_HANDLE_VALUE) return 0;
+  int kept = 0;
   do {
     if (fd.dwFileAttributes & 0x10u) continue; /* directory */
     int n = 0;
@@ -783,37 +835,33 @@ static void cleanup_old_covers_dir(const WCHAR* dir) {
     int isJpg = (n >= 4 && fd.cFileName[n-4] == L'.' && fd.cFileName[n-3] == L'j' && fd.cFileName[n-2] == L'p' && fd.cFileName[n-1] == L'g');
     if (!isTmp && !isJpg) continue;
     ULONGLONG mtime = (((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime) << 32) | (ULONGLONG)fd.ftLastWriteTime.dwLowDateTime;
-    int del = isTmp || (now100 > mtime && (now100 - mtime) > maxAge7d);
-    if (del) {
+    ULONGLONG age = now100 > mtime ? (now100 - mtime) / 10000000ULL : 0ULL;
+    if (age >= (isTmp ? maxTmpAgeSec : maxAgeSec)) {
       WCHAR full[PATH_CAP];
       wcs_copy(full, PATH_CAP, dir);
       wcs_append(full, PATH_CAP, fd.cFileName);
       DeleteFileW(full);
-    } else if (isJpg) {
-      keptJpg++;
+    } else {
+      kept++;
+      *bytes += (((ULONGLONG)fd.nFileSizeHigh) << 32) | (ULONGLONG)fd.nFileSizeLow;
     }
   } while (FindNextFileW(hf, &fd));
   FindClose(hf);
+  return kept;
+}
 
-  /* If still > 600 cached thumbnails, prune anything older than 24h */
-  if (keptJpg > 600) {
-    hf = FindFirstFileW(pat, &fd);
-    if (hf != INVALID_HANDLE_VALUE) {
-      do {
-        if (fd.dwFileAttributes & 0x10u) continue;
-        int n = 0;
-        while (fd.cFileName[n]) n++;
-        if (n < 4 || fd.cFileName[n-4] != L'.' || fd.cFileName[n-3] != L'j' || fd.cFileName[n-2] != L'p' || fd.cFileName[n-1] != L'g') continue;
-        ULONGLONG mtime = (((ULONGLONG)fd.ftLastWriteTime.dwHighDateTime) << 32) | (ULONGLONG)fd.ftLastWriteTime.dwLowDateTime;
-        if (now100 > mtime && (now100 - mtime) > maxAge1d) {
-          WCHAR full[PATH_CAP];
-          wcs_copy(full, PATH_CAP, dir);
-          wcs_append(full, PATH_CAP, fd.cFileName);
-          DeleteFileW(full);
-        }
-      } while (FindNextFileW(hf, &fd));
-      FindClose(hf);
-    }
+static void cleanup_old_covers_dir(const WCHAR* dir) {
+  ULONGLONG bytes;
+  if (!dir || !dir[0]) return;
+  if (delete_old_covers(dir, 7ULL * 86400ULL, 0ULL, &bytes) > 600) delete_old_covers(dir, 86400ULL, 0ULL, &bytes);
+}
+
+/* While the widget runs: when there are too many covers, the older ones go first */
+static void limit_covers(const WCHAR* dir) {
+  static const unsigned int ages[] = { 7 * 86400, 86400, 6 * 3600, 3600, 600, 60 };
+  ULONGLONG bytes;
+  for (int i = 0; i < 6; i++) {
+    if (delete_old_covers(dir, ages[i], 3600ULL, &bytes) <= 2000 && bytes <= 96ULL * 1024ULL * 1024ULL) return;
   }
 }
 
@@ -842,9 +890,34 @@ static void build_cover_path(WCHAR* out, int cap, const WCHAR* id, const WCHAR* 
   wcs_append(out, cap, ext);
 }
 
+/* A JPEG or PNG picture of a sensible size. A file of a few KB can claim to be 60000 pixels wide, and whoever draws it
+   needs gigabytes of memory then. */
+static int is_small_picture(const BYTE* p, int n) {
+  unsigned int w = 0, h = 0;
+  if (n > 24 && p[0] == 0x89 && p[1] == 'P' && p[2] == 'N' && p[3] == 'G' && p[12] == 'I' && p[13] == 'H' && p[14] == 'D' && p[15] == 'R') {
+    w = ((unsigned int)p[16] << 24) | ((unsigned int)p[17] << 16) | ((unsigned int)p[18] << 8) | p[19];
+    h = ((unsigned int)p[20] << 24) | ((unsigned int)p[21] << 16) | ((unsigned int)p[22] << 8) | p[23];
+  } else if (n > 4 && p[0] == 0xFF && p[1] == 0xD8) {
+    int i = 2;
+    while (i + 9 < n && p[i] == 0xFF) {
+      BYTE m = p[i + 1];
+      if (m >= 0xC0 && m <= 0xCF && m != 0xC4 && m != 0xC8 && m != 0xCC) { /* start of the frame */
+        h = ((unsigned int)p[i + 5] << 8) | p[i + 6];
+        w = ((unsigned int)p[i + 7] << 8) | p[i + 8];
+        break;
+      }
+      int size = (p[i + 2] << 8) | p[i + 3];
+      if (m == 0xFF) i++;
+      else if (m < 0xC0 || (m >= 0xD0 && m <= 0xDA) || size < 2) break;
+      else i += 2 + size;
+    }
+  }
+  return w > 0 && h > 0 && w <= 4096 && h <= 4096;
+}
+
 static void save_cover_frame(const BYTE* payload, int plen) {
   if (plen <= 16 || plen > 131072) return;
-  if (!is_hex8_ascii((const char*)payload, 8)) return;
+  if (!is_hex8_ascii((const char*)payload, 8) || !is_small_picture(payload + 8, plen - 8)) return;
   WCHAR id[12];
   for (int i = 0; i < 8; i++) id[i] = (WCHAR)payload[i];
   id[8] = 0;
@@ -864,15 +937,22 @@ static void save_cover_frame(const BYTE* payload, int plen) {
   if (ok && written == toWrite) {
     MoveFileExW(tmpPath, jpgPath, MOVEFILE_REPLACE_EXISTING);
   }
+  static volatile int saved = 0; /* two threads may count here; it only says when to look */
+  if (++saved >= 200) {
+    saved = 0;
+    limit_covers(g_coverDir);
+  }
 }
 
-static void parse_items_payload(QueueItem* arr, int cap, int* pCount, int* pOffset, int* pSelPos, const char* data, int len, int autoCenter) {
+/* parr: where the list is kept. It is looked up under the lock, because stop_server frees the lists. */
+static void parse_items_payload(QueueItem** parr, int cap, int* pCount, int* pOffset, int* pSelPos, const char* data, int len, int autoCenter) {
   int pos = 0;
   while (pos < len && data[pos] != '\n') pos++;
   if (pos < len && data[pos] == '\n') pos++;
 
   EnterCriticalSection(&g_cs);
-  if (!arr) {
+  QueueItem* arr = *parr;
+  if (!arr || g_stopServer) {
     LeaveCriticalSection(&g_cs);
     return;
   }
@@ -938,7 +1018,7 @@ static void parse_items_payload(QueueItem* arr, int cap, int* pCount, int* pOffs
 }
 
 static void parse_queue_payload(QueueChannel* ch, const char* data, int len) {
-  parse_items_payload(ch->items, MAX_QUEUE_ITEMS, &ch->count, &ch->offset, &ch->selectedPos, data, len, 1);
+  parse_items_payload(&ch->items, MAX_QUEUE_ITEMS, &ch->count, &ch->offset, &ch->selectedPos, data, len, 1);
   EnterCriticalSection(&g_cs);
   ch->loadingUntilMs = 0;
   if (ch == &g_pearCh) g_dropPendingUntil = 0; /* rows carry the new numbers again */
@@ -946,7 +1026,7 @@ static void parse_queue_payload(QueueChannel* ch, const char* data, int len) {
 }
 
 static void parse_liked_payload(QueueChannel* ch, const char* data, int len) {
-  parse_items_payload(ch->likedItems, MAX_QUEUE_ITEMS, &ch->likedCount, &ch->likedOffset, &ch->likedSelectedPos, data, len, 0);
+  parse_items_payload(&ch->likedItems, MAX_QUEUE_ITEMS, &ch->likedCount, &ch->likedOffset, &ch->likedSelectedPos, data, len, 0);
   EnterCriticalSection(&g_cs);
   ch->likedLoaded = 1;
   LeaveCriticalSection(&g_cs);
@@ -1227,7 +1307,7 @@ static void parse_search_frame(QueueChannel* ch, const char* data, int len) {
   if (moved) send_search_to_locked(&g_pearCh);
   LeaveCriticalSection(&g_cs);
   if (stale || moved) return; /* the user has already entered something else, or the bridge will answer */
-  parse_items_payload(x->items, XV_CAP, &x->count, &x->offset, &x->selectedPos, data, len, 0);
+  parse_items_payload(&x->items, XV_CAP, &x->count, &x->offset, &x->selectedPos, data, len, 0);
   EnterCriticalSection(&g_cs);
   if (isNew) {
     x->offset = 0;
@@ -1246,7 +1326,7 @@ static void parse_xlist_frame(ExtraView* x, const char* data, int len, int hdrLe
   /* "HISTORY\n..." albo "PICKER <opis>\n..." */
   int e = hdrLen;
   while (e < len && data[e] != '\n') e++;
-  parse_items_payload(x->items, XV_CAP, &x->count, &x->offset, &x->selectedPos, data, len, 0);
+  parse_items_payload(&x->items, XV_CAP, &x->count, &x->offset, &x->selectedPos, data, len, 0);
   EnterCriticalSection(&g_cs);
   int s = hdrLen;
   if (s < e && data[s] == ' ') s++;
@@ -1427,203 +1507,398 @@ static void start_pip_key_worker(int wasMin) {
   LeaveCriticalSection(&g_cs);
 }
 
-static void handle_client(QueueChannel* ch, SOCKET c) {
-  DWORD rcvTmo = 250;
+/* --- Who may connect ---
+   Port 8976 is for the bridge alone: it signs every request (ytm_auth.h), and our answer proves that we know the secret
+   too. Port 8975 is for our browser extension: the browser names it in Origin, and the program at the other end must
+   belong to this Windows user. A request has to be complete within 3 seconds. */
+#define HANDSHAKE_MS 3000ULL
+#define REQUEST_CAP 16384 /* a browser adds the cookies that other programs on 127.0.0.1 have set */
+#define ANSWER_CAP 512
+#define EXTENSION_ID "pahklfafaclenfchmekchpddimkffmak" /* Chrome Web Store; Edge installs it from there too */
+
+static char lower_a(char c) { return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c; }
+
+static int str_ieq(const char* a, const char* b) {
+  while (*a && lower_a(*a) == lower_a(*b)) { a++; b++; }
+  return lower_a(*a) == lower_a(*b);
+}
+
+/* Everything up to the empty line after the headers; the caller frees it */
+static char* read_request(SOCKET c) {
+  char* req = (char*)HeapAlloc(GetProcessHeap(), 0, REQUEST_CAP + 1);
+  ULONGLONG until = GetTickCount64() + HANDSHAKE_MS;
+  int total = 0;
+  while (req && total < REQUEST_CAP && !g_stopServer && GetTickCount64() < until) {
+    int r = recv(c, req + total, REQUEST_CAP - total, 0);
+    if (r == 0 || (r < 0 && WSAGetLastError() != WSAETIMEDOUT)) break;
+    if (r < 0) continue;
+    int from = total > 3 ? total - 3 : 0;
+    total += r;
+    req[total] = 0;
+    if (str_find(req + from, "\r\n\r\n")) return req;
+  }
+  if (req) HeapFree(GetProcessHeap(), 0, req);
+  return (char*)0;
+}
+
+/* "GET /path HTTP/1.1" */
+static int http_request_line(const char* req, char method[8], char* target, int cap) {
+  int i = 0, n = 0;
+  while (i < 7 && req[i] >= 'A' && req[i] <= 'Z') { method[i] = req[i]; i++; }
+  method[i] = 0;
+  if (req[i++] != ' ') return 0;
+  while (req[i] > ' ' && req[i] < 127 && n < cap - 1) target[n++] = req[i++];
+  target[n] = 0;
+  return target[0] == '/' && starts_a(req + i, 6, " HTTP/");
+}
+
+/* The value of a header (its name in small letters here, in any case in the request); -1 when it is not there.
+   A value that does not fit is cut. It cannot pass for a good one then, because all of those are shorter. */
+static int http_header(const char* req, const char* name, char* out, int cap) {
+  out[0] = 0;
+  for (const char* p = str_find(req, "\r\n"); p && p[2] != '\r'; p = str_find(p + 2, "\r\n")) {
+    const char* s = p + 2;
+    int i = 0, n = 0;
+    while (name[i] && lower_a(s[i]) == name[i]) i++;
+    if (name[i] || s[i] != ':') continue;
+    s += i + 1;
+    while (*s == ' ' || *s == '\t') s++;
+    while (*s && *s != '\r' && *s != '\n' && n < cap - 1) out[n++] = *s++;
+    while (n > 0 && (out[n - 1] == ' ' || out[n - 1] == '\t')) n--;
+    out[n] = 0;
+    return n;
+  }
+  return -1;
+}
+
+/* A web page can reach us under a host name of its own (DNS rebinding) */
+static int is_local_host(const char* req, int port) {
+  char host[64], want[32];
+  http_header(req, "host", host, 64);
+  int_to_ascii(port, want + append_a(want, 0, 32, "127.0.0.1:"));
+  if (str_ieq(host, want)) return 1;
+  int_to_ascii(port, want + append_a(want, 0, 32, "localhost:"));
+  return str_ieq(host, want);
+}
+
+/* Is this request to port 8976 signed by the bridge, and not a copy of an earlier one? Gives back the secret and the
+   random part of the signature, which the answer needs. */
+static int is_signed(const char* method, const char* target, const char* sig, char secret[65], char nonce[33]) {
+  static struct { ULONGLONG until; char nonce[32]; } used[256];
+  static int next = 0;
+  char sec[16], hex[65];
+  int n = 0;
+  while (n < 12 && sig[n] >= '0' && sig[n] <= '9') { sec[n] = sig[n]; n++; }
+  sec[n] = 0;
+  const char* p = sig + n; /* ":<32 hex>:<64 hex>" */
+  if (n < 9 || str_len(p) != 98 || p[0] != ':' || !is_hex(p + 1, 32) || p[33] != ':' || !is_hex(p + 34, 64)) return 0;
+  for (int i = 0; i < 32; i++) nonce[i] = p[1 + i];
+  nonce[32] = 0;
+  ULONGLONG t = parse_u64_a(sec, n), now = auth_now_sec();
+  if (t + 60ULL < now || t > now + 60ULL || !auth_secret(secret)) return 0;
+  request_mac(secret, "queue", method, target, sec, nonce, hex);
+  if (!same_hex(hex, p + 34, 64)) return 0;
+
+  int fresh = 1;
+  EnterCriticalSection(&g_cs);
+  for (int i = 0; i < 256 && fresh; i++) fresh = used[i].until < now || !same_hex(used[i].nonce, nonce, 32);
+  if (fresh) {
+    for (int i = 0; i < 32; i++) used[next].nonce[i] = nonce[i];
+    used[next].until = now + 120ULL;
+    next = (next + 1) % 256;
+  }
+  LeaveCriticalSection(&g_cs);
+  return fresh;
+}
+
+/* A copy of the extension loaded from a folder has an ID of its own: it can be added, one per line, to
+   %APPDATA%\Rainmeter\ytm_dev_extensions.txt (the bridge reads the same file) */
+static int is_our_extension(const char* origin) {
+  const char* id = str_find(origin, "://");
+  if (!id || !(starts_a(origin, str_len(origin), "chrome-extension://") || starts_a(origin, str_len(origin), "extension://"))) return 0;
+  id += 3;
+  if (str_len(id) != 32) return 0;
+  for (int i = 0; i < 32; i++) if (id[i] < 'a' || id[i] > 'p') return 0;
+  if (str_ieq(id, EXTENSION_ID)) return 1;
+
+  WCHAR path[400];
+  DWORD n = ExpandEnvironmentStringsW(L"%APPDATA%\\Rainmeter\\ytm_dev_extensions.txt", path, 400);
+  char* list = n > 2 && n <= 400 ? (char*)HeapAlloc(GetProcessHeap(), 0, 4097) : (char*)0;
+  int len = list ? read_small_file(path, (BYTE*)list, 4096) : -1;
+  int found = 0;
+  int at = len >= 3 && (BYTE)list[0] == 0xEF ? 3 : 0; /* Notepad may put a byte order mark first */
+  for (; at < len && !found; at++) { /* `at` = the start of a line */
+    int e = at;
+    while (e < len && list[e] != '\n') e++;
+    int end = e;
+    while (end > at && (list[end - 1] == '\r' || list[end - 1] == ' ')) end--;
+    found = end - at == 32 && starts_a(list + at, 32, id);
+    at = e;
+  }
+  if (list) HeapFree(GetProcessHeap(), 0, list);
+  return found;
+}
+
+typedef struct { DWORD state, localAddr, localPort, remoteAddr, remotePort, pid; } TcpRow; /* MIB_TCPROW_OWNER_PID */
+#define TCP_LISTENS 2u
+#define LOOPBACK 0x0100007Fu /* 127.0.0.1, as the table has it */
+
+static int tcp_port(DWORD p) { return (int)(((p & 0xFFu) << 8) | ((p >> 8) & 0xFFu)); }
+
+/* The number of rows, then all connections and listeners on this PC; the caller frees it */
+static DWORD* tcp_table(void) {
+  DWORD size = 65536;
+  for (int tries = 0; tries < 5; tries++) {
+    DWORD* t = (DWORD*)HeapAlloc(GetProcessHeap(), 0, size);
+    DWORD need = size;
+    DWORD err = t ? GetExtendedTcpTable(t, &need, 0, AF_INET, 5 /* TCP_TABLE_OWNER_PID_ALL */, 0) : 8u;
+    if (!err) return t;
+    if (t) HeapFree(GetProcessHeap(), 0, t);
+    if (err != 122u /* ERROR_INSUFFICIENT_BUFFER */) break;
+    size = need + 16384; /* new connections may appear before the next try */
+  }
+  return (DWORD*)0;
+}
+
+/* The program at the end `localPort` of a connection to `remotePort`, both on 127.0.0.1; 0 = there is no such connection */
+static DWORD connection_owner(int localPort, int remotePort) {
+  DWORD pid = 0;
+  DWORD* t = tcp_table();
+  if (!t) return 0;
+  const TcpRow* row = (const TcpRow*)(t + 1);
+  for (DWORD i = 0; i < t[0] && !pid; i++, row++) {
+    if (row->state != TCP_LISTENS && row->localAddr == LOOPBACK && row->remoteAddr == LOOPBACK &&
+        tcp_port(row->localPort) == localPort && tcp_port(row->remotePort) == remotePort) pid = row->pid;
+  }
+  HeapFree(GetProcessHeap(), 0, t);
+  return pid;
+}
+
+/* WebNowPlaying is a plugin in this same Rainmeter. It cannot prove anything about itself, so we do it: whoever wants to
+   talk to its port asks here first whether the port belongs to this program and to no other. */
+static int wnp_port_is_ours(void) {
+  int ours = 0, others = 0;
+  DWORD* t = tcp_table();
+  if (!t) return 0;
+  const TcpRow* row = (const TcpRow*)(t + 1);
+  for (DWORD i = 0; i < t[0]; i++, row++) {
+    if (row->state != TCP_LISTENS || tcp_port(row->localPort) != WNP_PORT) continue;
+    if (row->pid == GetCurrentProcessId()) ours++;
+    else others++;
+  }
+  HeapFree(GetProcessHeap(), 0, t);
+  return ours && !others;
+}
+
+static int token_user(HANDLE process, ULONGLONG* buf, DWORD size) {
+  HANDLE tok = (HANDLE)0;
+  DWORD n = 0;
+  if (!OpenProcessToken(process, 0x0008u /* TOKEN_QUERY */, &tok)) return 0;
+  BOOL ok = GetTokenInformation(tok, 1 /* TokenUser */, buf, size, &n);
+  CloseHandle(tok);
+  return ok != 0;
+}
+
+/* Windows lets nobody look into the programs of another user, so whatever we cannot check is not ours */
+static int is_our_user(DWORD pid) {
+  ULONGLONG a[16], b[16]; /* a pointer to the user's ID, and the ID itself: 84 bytes at most */
+  if (!pid) return 0;
+  if (pid == GetCurrentProcessId()) return 1;
+  HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+  if (!p) return 0;
+  int ok = token_user(p, a, sizeof(a)) && token_user(GetCurrentProcess(), b, sizeof(b)) && EqualSid((void*)a[0], (void*)b[0]);
+  CloseHandle(p);
+  return ok;
+}
+
+/* The extension cannot read files, so it gets a key of its own when it meets this widget for the first time:
+     /v2?id=<32 hex: this copy of the extension>&n=<32 hex: a random question>          and &new=1 while it has no key
+     HELLO <the answer to the question, made with its key>[ <the key>]
+   From then on it only talks to a widget that knows the key. 0 = not a proper request. */
+static int extension_hello(const char* target, char* out, int cap) {
+  char secret[65], part[33], key[65], hex[65];
+  Mac m;
+  const char* p = target + 7;
+  if (!starts_a(target, str_len(target), "/v2?id=") || str_len(p) < 67 || !is_hex(p, 32) || !starts_a(p + 32, 3, "&n=") || !is_hex(p + 35, 32)) return 0;
+  int isNew = str_ieq(p + 67, "&new=1");
+  if (p[67] && !isNew) return 0;
+  int k = append_a(out, 0, cap, "HELLO ");
+  if (!auth_secret(secret)) {
+    append_a(out, k, cap, "none");
+    return 1;
+  }
+  for (int i = 0; i < 32; i++) part[i] = p[i];
+  part[32] = 0;
+  mac_start(&m, secret);
+  mac_add(&m, "ext\n");
+  mac_add(&m, part);
+  mac_end(&m, key);
+  for (int i = 0; i < 32; i++) part[i] = p[35 + i];
+  mac_start(&m, key);
+  mac_add(&m, "hello\n");
+  mac_add(&m, part);
+  mac_end(&m, hex);
+  k = append_a(out, k, cap, hex);
+  if (isNew) append_a(out, append_a(out, k, cap, " "), cap, key);
+  return 1;
+}
+
+/* Writes the answer to a request. 1 = the connection becomes a WebSocket, and `hello` (if any) is its first message. */
+static int answer_request(QueueChannel* ch, const char* req, int peerPort, char out[ANSWER_CAP], char hello[160]) {
+  char method[8], target[200], origin[80], key[80], sig[AUTH_HEADER_CAP], secret[65], nonce[33], hex[65];
+  Mac m;
+  int k = append_a(out, 0, ANSWER_CAP, "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+  if (!http_request_line(req, method, target, 200) || !is_local_host(req, ch->port)) return 0;
+  int fromBrowser = http_header(req, "origin", origin, 80) >= 0;
+  int isWs = http_header(req, "sec-websocket-key", key, 40) >= 0;
+  if (isWs && (str_len(key) != 24 || !str_ieq(method, "GET"))) return 0;
+
+  if (ch->isPear) {
+    http_header(req, "x-ytm-auth", sig, AUTH_HEADER_CAP);
+    if (fromBrowser || !is_signed(method, target, sig, secret, nonce)) return 0;
+    if (!isWs) {
+      /* /wnp?port=<n>: the bridge is connected to WebNowPlaying from this port. Is it really the plugin in here? */
+      int len = str_len(target);
+      int port = starts_a(target, len, "/wnp?port=") ? parse_int_a(target + 10, len - 10) : 0;
+      int ours = port > 0 && connection_owner(WNP_PORT, port) == GetCurrentProcessId();
+      if (ours) {
+        mac_start(&m, secret);
+        mac_add(&m, "wnp\nOK\n");
+        mac_add(&m, nonce);
+        mac_end(&m, hex);
+      }
+      k = append_a(out, 0, ANSWER_CAP, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\nContent-Length: ");
+      k = append_a(out, k, ANSWER_CAP, ours ? "64\r\n\r\n" : "2\r\n\r\n");
+      append_a(out, k, ANSWER_CAP, ours ? hex : "NO");
+      return 0;
+    }
+    if (!str_ieq(target, "/")) return 0;
+  } else if (!isWs) {
+    /* The extension quietly checks whether the widget is running before it opens a WebSocket */
+    if (str_ieq(method, "GET") || str_ieq(method, "HEAD")) append_a(out, 0, ANSWER_CAP, "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+    return 0;
+  } else {
+    if (!is_our_extension(origin) || !is_our_user(connection_owner(peerPort, ch->port))) return 0;
+    if (starts_a(target, str_len(target), "/v2") && !extension_hello(target, hello, 160)) return 0; /* older versions ask for "/" */
+  }
+
+  BYTE hash[20];
+  char b64[32];
+  if (ch->isPear) {
+    mac_start(&m, secret);
+    mac_add(&m, "queue-server\n");
+    mac_add(&m, key);
+    mac_end(&m, hex);
+  }
+  int n = append_a(key, 24, 80, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11");
+  sha1_calc((const BYTE*)key, (unsigned int)n, hash);
+  base64_enc20(hash, b64);
+  k = append_a(out, 0, ANSWER_CAP, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ");
+  k = append_a(out, k, ANSWER_CAP, b64);
+  if (ch->isPear) k = append_a(out, append_a(out, k, ANSWER_CAP, "\r\nX-YTM-Auth: "), ANSWER_CAP, hex);
+  append_a(out, k, ANSWER_CAP, "\r\n\r\n");
+  return 1;
+}
+
+static void handle_text(QueueChannel* ch, SOCKET c, const char* p, int len) {
+  if (starts_a(p, len, "SEARCHRES ")) {
+    parse_search_frame(ch, p, len);
+  } else if (ch->isPear && handle_bridge_frame(p, len)) {
+    /* handled */
+  } else if (starts_a(p, len, "QUEUE")) {
+    parse_queue_payload(ch, p, len);
+  } else if (starts_a(p, len, "LIKED")) {
+    parse_liked_payload(ch, p, len);
+  } else if (starts_a(p, len, "PLAYLISTS")) {
+    parse_playlists_payload(ch, p, len);
+  } else if (starts_a(p, len, "SITE ")) {
+    WCHAR newSite[40];
+    int sn = len - 5;
+    while (sn > 0 && (p[5 + sn - 1] == '\r' || p[5 + sn - 1] == '\n' || p[5 + sn - 1] == ' ')) sn--;
+    utf8_to_wide(p + 5, sn, newSite, 40);
+    EnterCriticalSection(&g_cs);
+    int changed = !wcs_ieq(ch->siteName, newSite);
+    wcs_copy(ch->siteName, 40, newSite);
+    if (str_find(p + 5, "SoundCloud")) wcs_copy(ch->tab2Label, 32, L"SoundCloud");
+    else if (str_find(p + 5, "Spotify")) wcs_copy(ch->tab2Label, 32, L"Spotify");
+    else wcs_copy(ch->tab2Label, 32, L"YouTube");
+    if (changed && g_xView == XV_SEARCH && g_sChan == ch) search_reset_locked();
+    LeaveCriticalSection(&g_cs);
+  } else if (ch->isPear) {
+    /* everything below comes from the extension */
+  } else if (starts_a(p, len, "EXT_PLAYING")) {
+    char cmd[64];
+    int k = append_a(cmd, 0, 64, "CMD AUTOPAUSE "), s = 11;
+    while (s < len && p[s] == ' ') s++;
+    if (s >= len) k = append_a(cmd, k, 64, "browser");
+    while (s < len && k < 60 && p[s] >= 32 && p[s] < 127) cmd[k++] = p[s++];
+    cmd[k] = 0;
+    send_bridge_cmd(cmd);
+  } else if (starts_a(p, len, "PIPSTATE ")) {
+    g_pipActive = p[9] == '1';
+    if (g_pipActive) g_pipAcked = 1;
+  } else if (starts_a(p, len, "PIP_ACK")) {
+    if (g_pipThreadBusy) g_pipAcked = 1;
+  } else if (starts_a(p, len, "PIP_NEED_KEY")) {
+    /* We press a key in the browser only when the user has just clicked the PiP button, and once for each click */
+    if (GetTickCount64() < g_pipPendingUntilMs) {
+      g_pipPendingUntilMs = 0;
+      start_pip_key_worker(len >= 14 && p[13] == '1');
+    }
+  } else if (starts_a(p, len, "WNPCHECK")) {
+    int ours = wnp_port_is_ours();
+    EnterCriticalSection(&g_cs);
+    if (ch->clientSock == c) ws_send_text(c, ours ? "WNPCHECK 1" : "WNPCHECK 0");
+    LeaveCriticalSection(&g_cs);
+  }
+}
+
+static void handle_client(QueueChannel* ch, SOCKET c, int peerPort) {
+  DWORD rcvTmo = 250, sndTmo = 250;
   setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, (const char*)&rcvTmo, sizeof(rcvTmo));
+  setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, (const char*)&sndTmo, sizeof(sndTmo));
   int noDelay = 1; /* without this, commands can wait ~40–200 ms for the frame header response */
   setsockopt(c, 6 /* IPPROTO_TCP */, 1 /* TCP_NODELAY */, (const char*)&noDelay, sizeof(noDelay));
 
-  char req[2048];
-  int total = 0;
-  int handshakeTries = 0;
-  while (total < (int)sizeof(req) - 1) {
-    if (g_stopServer) return;
-    int r = recv(c, req + total, (int)sizeof(req) - 1 - total, 0);
-    if (r == 0) return;
-    if (r < 0) {
-      if (WSAGetLastError() == WSAETIMEDOUT) {
-        if (++handshakeTries > 20 || g_stopServer) return;
-        continue;
-      }
-      return;
-    }
-    total += r;
-    req[total] = 0;
-    if (str_find(req, "\r\n\r\n")) break;
-  }
+  char answer[ANSWER_CAP], hello[160];
+  hello[0] = 0;
+  char* req = read_request(c);
+  if (!req) return;
+  int isWs = answer_request(ch, req, peerPort, answer, hello);
+  HeapFree(GetProcessHeap(), 0, req);
+  if (send_all(c, answer, str_len(answer)) < 0 || !isWs) return;
+  if (hello[0] && ws_send_text(c, hello) < 0) return;
 
-  /* Find Sec-WebSocket-Key (case-insensitive check for both Sec-WebSocket-Key and sec-websocket-key) */
-  const char* k = str_find(req, "Sec-WebSocket-Key:");
-  if (!k) k = str_find(req, "sec-websocket-key:");
-  if (!k) {
-    /* Plain HTTP request used by the extension to quietly check whether the widget is running */
-    if (starts_a(req, total, "GET ") || starts_a(req, total, "HEAD ")) {
-      const char* okResp = "HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
-      send_all(c, okResp, str_len(okResp));
-    }
+  EnterCriticalSection(&g_cs);
+  if (g_stopServer) {
+    LeaveCriticalSection(&g_cs);
     return;
   }
-  /* Web pages are not allowed here: only the bridge (no Origin header) and extension (chrome-extension://) connect */
-  const char* org = str_find(req, "\nOrigin:");
-  if (!org) org = str_find(req, "\norigin:");
-  if (org) {
-    org += 8;
-    while (*org == ' ' || *org == '\t') org++;
-    if (starts_a(org, 4, "http")) {
-      const char* noResp = "HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n";
-      send_all(c, noResp, str_len(noResp));
-      return;
-    }
-  }
-  k += 18;
-  while (*k == ' ' || *k == '\t') k++;
-  char keyConcat[80];
-  int ki = 0;
-  while (*k && *k != '\r' && *k != '\n' && ki < 36) keyConcat[ki++] = *k++;
-  const char* guid = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-  for (int i = 0; guid[i]; i++) keyConcat[ki++] = guid[i];
-  keyConcat[ki] = 0;
-
-  BYTE hash[20];
-  sha1_calc((const BYTE*)keyConcat, (unsigned int)ki, hash);
-  char b64[32];
-  base64_enc20(hash, b64);
-
-  char resp[256];
-  const char* pfx = "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ";
-  int ri = 0;
-  for (int i = 0; pfx[i]; i++) resp[ri++] = pfx[i];
-  for (int i = 0; b64[i]; i++) resp[ri++] = b64[i];
-  resp[ri++] = '\r'; resp[ri++] = '\n'; resp[ri++] = '\r'; resp[ri++] = '\n';
-  if (send_all(c, resp, ri) < 0) return;
-
-  EnterCriticalSection(&g_cs);
-  if (ch->clientSock != INVALID_SOCKET) {
-    /* Only shutdown old socket; its own client_thread_fn owns and closes the handle */
-    shutdown(ch->clientSock, SD_BOTH);
-  }
+  if (ch->clientSock != INVALID_SOCKET) shutdown(ch->clientSock, SD_BOTH); /* its own client_thread_fn closes it */
   ch->clientSock = c;
   ch->connected = 1;
+  channel_opened_locked(ch);
   LeaveCriticalSection(&g_cs);
 
-  EnterCriticalSection(&g_cs);
-  if (ch->clientSock == c) channel_opened_locked(ch);
-  LeaveCriticalSection(&g_cs);
-
-  /* Read WebSocket frames */
-  HANDLE heap = GetProcessHeap();
+  ULONGLONG coversSince = GetTickCount64();
+  int covers = 0;
   while (!g_stopServer) {
-    BYTE h[2];
-    if (recv_exact(ch, c, h, 2) < 0) break;
-    int opcode = h[0] & 0x0F;
-    int masked = (h[1] & 0x80) != 0;
-    unsigned long long plen = (unsigned long long)(h[1] & 0x7F);
-    if (plen == 126) {
-      BYTE e2[2];
-      if (recv_exact(ch, c, e2, 2) < 0) break;
-      plen = ((unsigned long long)e2[0] << 8) | (unsigned long long)e2[1];
-    } else if (plen == 127) {
-      BYTE e8[8];
-      if (recv_exact(ch, c, e8, 8) < 0) break;
-      plen = 0;
-      for (int i = 0; i < 8; i++) plen = (plen << 8) | (unsigned long long)e8[i];
-    }
-    if (plen > 8388608ULL) break;
-
-    BYTE mask[4] = {0, 0, 0, 0};
-    if (masked && recv_exact(ch, c, mask, 4) < 0) break;
-
-    BYTE* payload = (BYTE*)HeapAlloc(heap, HEAP_ZERO_MEMORY, (SIZE_T)plen + 1);
-    if (!payload) break;
-    if (plen > 0 && recv_exact(ch, c, payload, (int)plen) < 0) {
-      HeapFree(heap, 0, payload);
-      break;
-    }
-    if (masked) {
-      for (unsigned long long i = 0; i < plen; i++) {
-        payload[i] ^= mask[i & 3];
-      }
-    }
-    payload[plen] = 0;
-
-    if (opcode == 8) { /* CLOSE */
-      HeapFree(heap, 0, payload);
-      break;
-    } else if (opcode == 9) { /* PING -> PONG */
-      BYTE pong[130];
-      int n = (int)(plen < 125 ? plen : 125);
-      pong[0] = 0x8A;
-      pong[1] = (BYTE)n;
-      if (n > 0) copy_mem(pong + 2, payload, (SIZE_T)n);
+    int opcode = 0, len = 0;
+    char* p = read_frame(ch, c, &opcode, &len);
+    if (!p) break;
+    if (opcode == 9) { /* PING -> PONG */
       EnterCriticalSection(&g_cs);
-      if (ch->clientSock == c) send_all(c, (const char*)pong, n + 2);
+      if (ch->clientSock == c) ws_send_frame(c, 10, p, len < 125 ? len : 125);
       LeaveCriticalSection(&g_cs);
     } else if (opcode == 1) { /* TEXT */
-      if (starts_a((const char*)payload, (int)plen, "SEARCHRES ")) {
-        parse_search_frame(ch, (const char*)payload, (int)plen);
-      } else if (ch->isPear && handle_bridge_frame((const char*)payload, (int)plen)) {
-        /* handled */
-      } else if (plen >= 5 && payload[0] == 'Q' && payload[1] == 'U' && payload[2] == 'E' && payload[3] == 'U' && payload[4] == 'E') {
-        parse_queue_payload(ch, (const char*)payload, (int)plen);
-      } else if (plen >= 5 && payload[0] == 'L' && payload[1] == 'I' && payload[2] == 'K' && payload[3] == 'E' && payload[4] == 'D') {
-        parse_liked_payload(ch, (const char*)payload, (int)plen);
-      } else if (plen >= 9 && payload[0] == 'P' && payload[1] == 'L' && payload[2] == 'A' && payload[3] == 'Y' && payload[4] == 'L' && payload[5] == 'I' && payload[6] == 'S' && payload[7] == 'T' && payload[8] == 'S') {
-        parse_playlists_payload(ch, (const char*)payload, (int)plen);
-      } else if (plen >= 5 && payload[0] == 'S' && payload[1] == 'I' && payload[2] == 'T' && payload[3] == 'E' && payload[4] == ' ') {
-        EnterCriticalSection(&g_cs);
-        int sn = (int)plen - 5;
-        while (sn > 0 && (payload[5 + sn - 1] == '\r' || payload[5 + sn - 1] == '\n' || payload[5 + sn - 1] == ' ')) sn--;
-        WCHAR newSite[40];
-        utf8_to_wide((const char*)payload + 5, sn, newSite, 40);
-        int changed = !wcs_ieq(ch->siteName, newSite);
-        wcs_copy(ch->siteName, 40, newSite);
-        if (str_find((const char*)payload + 5, "SoundCloud")) wcs_copy(ch->tab2Label, 32, L"SoundCloud");
-        else if (str_find((const char*)payload + 5, "Spotify")) wcs_copy(ch->tab2Label, 32, L"Spotify");
-        else wcs_copy(ch->tab2Label, 32, L"YouTube");
-        if (changed && g_xView == XV_SEARCH && g_sChan == ch) search_reset_locked();
-        LeaveCriticalSection(&g_cs);
-      } else if (!ch->isPear && plen >= 11 &&
-                 payload[0] == 'E' && payload[1] == 'X' && payload[2] == 'T' && payload[3] == '_' &&
-                 payload[4] == 'P' && payload[5] == 'L' && payload[6] == 'A' && payload[7] == 'Y' &&
-                 payload[8] == 'I' && payload[9] == 'N' && payload[10] == 'G') {
-        char pcmd[64];
-        const char* pfx = "CMD AUTOPAUSE ";
-        int k = 0;
-        while (pfx[k]) { pcmd[k] = pfx[k]; k++; }
-        int s = 11;
-        while (s < (int)plen && payload[s] == ' ') s++;
-        if (s < (int)plen) {
-          while (s < (int)plen && k < 60 && payload[s] >= 32 && payload[s] < 127) {
-            pcmd[k++] = (char)payload[s++];
-          }
-        } else {
-          const char* def = "browser";
-          for (int j = 0; def[j] && k < 60; j++) pcmd[k++] = def[j];
-        }
-        pcmd[k] = 0;
-        send_bridge_cmd(pcmd);
-      } else if (!ch->isPear && plen >= 10 &&
-                 payload[0] == 'P' && payload[1] == 'I' && payload[2] == 'P' && payload[3] == 'S' &&
-                 payload[4] == 'T' && payload[5] == 'A' && payload[6] == 'T' && payload[7] == 'E' &&
-                 payload[8] == ' ') {
-        int st = (payload[9] == '1') ? 1 : 0;
-        g_pipActive = st;
-        if (st) g_pipAcked = 1;
-      } else if (!ch->isPear && plen >= 7 &&
-                 payload[0] == 'P' && payload[1] == 'I' && payload[2] == 'P' && payload[3] == '_' &&
-                 payload[4] == 'A' && payload[5] == 'C' && payload[6] == 'K') {
-        g_pipAcked = 1;
-      } else if (!ch->isPear && plen >= 12 &&
-                 payload[0] == 'P' && payload[1] == 'I' && payload[2] == 'P' && payload[3] == '_' &&
-                 payload[4] == 'N' && payload[5] == 'E' && payload[6] == 'E' && payload[7] == 'D' &&
-                 payload[8] == '_' && payload[9] == 'K' && payload[10] == 'E' && payload[11] == 'Y') {
-        int wasMin = (plen >= 14 && payload[13] == '1') ? 1 : 0;
-        start_pip_key_worker(wasMin);
-      }
-    } else if (opcode == 2) { /* BINARY: 8-char hex coverId + JPEG bytes */
-      save_cover_frame(payload, (int)plen);
+      handle_text(ch, c, p, len);
+    } else if (opcode == 2) { /* BINARY: 8-char hex coverId + the picture. No list needs more than 600 of them a minute. */
+      ULONGLONG now = GetTickCount64();
+      if (now - coversSince > 60000ULL) { coversSince = now; covers = 0; }
+      if (++covers <= 600) save_cover_frame((const BYTE*)p, len);
     }
-    HeapFree(heap, 0, payload);
+    HeapFree(GetProcessHeap(), 0, p);
+    if (opcode == 8) break; /* CLOSE */
   }
 
   EnterCriticalSection(&g_cs);
@@ -1634,30 +1909,48 @@ static void handle_client(QueueChannel* ch, SOCKET c) {
 static DWORD __stdcall client_thread_fn(void* param) {
   ClientParam* cp = (ClientParam*)param;
   QueueChannel* ch = cp->ch;
+  ClientSlot* slot = cp->slot;
   SOCKET c = cp->sock;
+  int peerPort = cp->peerPort;
   HeapFree(GetProcessHeap(), 0, cp);
-  handle_client(ch, c);
+  handle_client(ch, c, peerPort);
+  EnterCriticalSection(&g_cs);
+  if (slot->sock == c) slot->sock = INVALID_SOCKET;
+  LeaveCriticalSection(&g_cs);
   shutdown(c, SD_BOTH);
   closesocket(c);
   return 0;
 }
 
-static void track_client_thread(HANDLE th) {
-  if (!th) return;
+/* Starts a thread for a new connection, or closes it when there are too many already */
+static void start_client(QueueChannel* ch, SOCKET c, int peerPort) {
+  ClientParam* cp = (ClientParam*)HeapAlloc(GetProcessHeap(), 0, sizeof(ClientParam));
+  ClientSlot* slot = (ClientSlot*)0;
+  int started = 0;
   EnterCriticalSection(&g_cs);
-  int slot = -1;
-  for (int i = 0; i < MAX_CLIENT_THREADS; i++) {
-    if (g_clientThreads[i]) {
-      if (WaitForSingleObject(g_clientThreads[i], 0) == WAIT_OBJECT_0) {
-        CloseHandle(g_clientThreads[i]);
-        g_clientThreads[i] = (HANDLE)0;
-      }
+  for (int i = 0; i < MAX_CLIENTS; i++) {
+    ClientSlot* s = &ch->clients[i];
+    if (s->thread && WaitForSingleObject(s->thread, 0) == WAIT_OBJECT_0) {
+      CloseHandle(s->thread);
+      s->thread = (HANDLE)0;
     }
-    if (!g_clientThreads[i] && slot < 0) slot = i;
+    if (!s->thread && !slot) slot = s;
   }
-  if (slot >= 0) g_clientThreads[slot] = th;
-  else CloseHandle(th);
+  if (cp && slot && !g_stopServer) {
+    cp->ch = ch;
+    cp->slot = slot;
+    cp->sock = c;
+    cp->peerPort = peerPort;
+    slot->sock = c;
+    slot->thread = CreateThread((void*)0, 0, client_thread_fn, cp, 0, (DWORD*)0);
+    started = slot->thread != (HANDLE)0;
+    if (!started) slot->sock = INVALID_SOCKET;
+  }
   LeaveCriticalSection(&g_cs);
+  if (started) return;
+  if (cp) HeapFree(GetProcessHeap(), 0, cp);
+  shutdown(c, SD_BOTH);
+  closesocket(c);
 }
 
 static DWORD __stdcall server_thread_fn(void* param) {
@@ -1686,7 +1979,7 @@ static DWORD __stdcall server_thread_fn(void* param) {
     }
     for (int z = 0; z < (tries < 15 ? 2 : 10) && !g_stopServer; z++) Sleep(100);
   }
-  if (!bound || g_stopServer || listen(ls, 4) == SOCKET_ERROR) {
+  if (!bound || g_stopServer || listen(ls, 16) == SOCKET_ERROR) {
     closesocket(ls);
     return 1;
   }
@@ -1701,18 +1994,11 @@ static DWORD __stdcall server_thread_fn(void* param) {
   LeaveCriticalSection(&g_cs);
 
   while (!g_stopServer) {
-    SOCKET c = accept(ls, (void*)0, (int*)0);
-    if (c == INVALID_SOCKET) break;
-    if (g_stopServer) { shutdown(c, SD_BOTH); closesocket(c); break; }
-    ClientParam* cp = (ClientParam*)HeapAlloc(GetProcessHeap(), 0, sizeof(ClientParam));
-    if (!cp) { shutdown(c, SD_BOTH); closesocket(c); continue; }
-    cp->ch = ch;
-    cp->sock = c;
-    HANDLE th = CreateThread((void*)0, 0, client_thread_fn, cp, 0, (DWORD*)0);
-    if (th) track_client_thread(th);
-    else {
-      HeapFree(GetProcessHeap(), 0, cp); shutdown(c, SD_BOTH); closesocket(c);
-    }
+    SOCKADDR_IN from;
+    int fromLen = (int)sizeof(from);
+    SOCKET c = accept(ls, &from, &fromLen);
+    if (c != INVALID_SOCKET) start_client(ch, c, (int)htons(from.sin_port));
+    else if (WSAGetLastError() != WSAECONNRESET) break; /* a visitor who left before we answered is no reason to close */
   }
   return 0;
 }
@@ -1721,6 +2007,7 @@ static void init_channel(QueueChannel* ch, int port, int isPear) {
   zero_mem(ch, sizeof(QueueChannel));
   ch->listenSock = INVALID_SOCKET;
   ch->clientSock = INVALID_SOCKET;
+  for (int i = 0; i < MAX_CLIENTS; i++) ch->clients[i].sock = INVALID_SOCKET;
   ch->port = port;
   ch->isPear = isPear;
   ch->selectedPos = -1;
@@ -1730,25 +2017,18 @@ static void init_channel(QueueChannel* ch, int port, int isPear) {
   wcs_copy(ch->tab2Label, 32, L"YouTube");
 }
 
+/* Closes the port and all its connections; their threads notice it and end */
 static void stop_channel(QueueChannel* ch) {
-  SOCKET ls = INVALID_SOCKET;
-  SOCKET cs = INVALID_SOCKET;
   EnterCriticalSection(&g_cs);
-  ls = ch->listenSock;
+  SOCKET ls = ch->listenSock;
   ch->listenSock = INVALID_SOCKET;
-  cs = ch->clientSock;
   ch->clientSock = INVALID_SOCKET;
   ch->connected = 0;
-  LeaveCriticalSection(&g_cs);
-
-  if (ls != INVALID_SOCKET) closesocket(ls);
-  if (cs != INVALID_SOCKET) shutdown(cs, SD_BOTH); /* client_thread_fn closes cs */
-
-  if (ch->serverThread) {
-    WaitForSingleObject(ch->serverThread, 2000);
-    CloseHandle(ch->serverThread);
-    ch->serverThread = (HANDLE)0;
+  for (int i = 0; i < MAX_CLIENTS; i++) {
+    if (ch->clients[i].sock != INVALID_SOCKET) shutdown(ch->clients[i].sock, SD_BOTH); /* client_thread_fn closes it */
   }
+  LeaveCriticalSection(&g_cs);
+  if (ls != INVALID_SOCKET) closesocket(ls);
 }
 
 static void ensure_server_started(void) {
@@ -1756,7 +2036,6 @@ static void ensure_server_started(void) {
   g_stopServer = 0;
   g_serverStarted = 1;
   ensure_cover_dir();
-  zero_mem(g_clientThreads, sizeof(g_clientThreads));
   init_channel(&g_pearCh, QUEUE_PORT, 1);
   init_channel(&g_brCh, BROWSER_QUEUE_PORT, 0);
   for (int i = 0; i < 3; i++) {
@@ -1770,54 +2049,62 @@ static void ensure_server_started(void) {
   g_brCh.serverThread = CreateThread((void*)0, 0, server_thread_fn, &g_brCh, 0, (DWORD*)0);
 }
 
+/* 1 = the thread has ended by then (or never ran) */
+static int wait_thread(HANDLE* th, ULONGLONG until) {
+  if (!*th) return 1;
+  ULONGLONG now = GetTickCount64();
+  int ended = WaitForSingleObject(*th, now < until ? (DWORD)(until - now) : 0u) == WAIT_OBJECT_0;
+  CloseHandle(*th);
+  *th = (HANDLE)0;
+  return ended;
+}
+
+static int pin_dll(void);
+
 static void stop_server(void) {
   if (!g_serverStarted) return;
   g_stopServer = 1;
   stop_channel(&g_pearCh);
   stop_channel(&g_brCh);
 
-  HANDLE toWait[MAX_CLIENT_THREADS];
-  int wn = 0;
-  EnterCriticalSection(&g_cs);
-  for (int i = 0; i < MAX_CLIENT_THREADS; i++) {
-    if (g_clientThreads[i]) {
-      toWait[wn++] = g_clientThreads[i];
-      g_clientThreads[i] = (HANDLE)0;
-    }
+  QueueChannel* chans[2];
+  chans[0] = &g_pearCh;
+  chans[1] = &g_brCh;
+  ULONGLONG until = GetTickCount64() + 3000ULL;
+  int ended = 1;
+  for (int c = 0; c < 2; c++) {
+    /* The port first: after that nobody starts new connections */
+    ended &= wait_thread(&chans[c]->serverThread, until);
+    for (int i = 0; i < MAX_CLIENTS; i++) ended &= wait_thread(&chans[c]->clients[i].thread, until);
   }
-  LeaveCriticalSection(&g_cs);
-  for (int i = 0; i < wn; i++) {
-    WaitForSingleObject(toWait[i], 2000);
-    CloseHandle(toWait[i]);
-  }
-
-  HANDLE pipTh = (HANDLE)0;
   EnterCriticalSection(&g_cs);
-  pipTh = g_pipThread;
+  HANDLE pipTh = g_pipThread;
   g_pipThread = (HANDLE)0;
   LeaveCriticalSection(&g_cs);
-  if (pipTh) {
-    WaitForSingleObject(pipTh, 2000);
-    CloseHandle(pipTh);
-  }
+  ended &= wait_thread(&pipTh, until);
   g_pipActive = 0;
   g_pipAcked = 0;
   g_pipThreadBusy = 0;
+  g_pipPendingUntilMs = 0;
+  /* A thread that is still busy needs its code, and maybe the lists: leave both in memory */
+  if (!ended) pin_dll();
 
   EnterCriticalSection(&g_cs);
-  if (g_pearCh.items) { HeapFree(GetProcessHeap(), 0, g_pearCh.items); g_pearCh.items = (QueueItem*)0; }
-  if (g_brCh.items) { HeapFree(GetProcessHeap(), 0, g_brCh.items); g_brCh.items = (QueueItem*)0; }
-  if (g_pearCh.likedItems) { HeapFree(GetProcessHeap(), 0, g_pearCh.likedItems); g_pearCh.likedItems = (QueueItem*)0; }
-  if (g_brCh.likedItems) { HeapFree(GetProcessHeap(), 0, g_brCh.likedItems); g_brCh.likedItems = (QueueItem*)0; }
+  QueueItem** lists[7];
+  lists[0] = &g_pearCh.items;
+  lists[1] = &g_brCh.items;
+  lists[2] = &g_pearCh.likedItems;
+  lists[3] = &g_brCh.likedItems;
+  for (int i = 0; i < 3; i++) lists[4 + i] = &g_xv[i].items;
+  for (int i = 0; i < 7; i++) {
+    if (*lists[i] && ended) HeapFree(GetProcessHeap(), 0, *lists[i]);
+    *lists[i] = (QueueItem*)0;
+  }
   g_pearCh.count = 0;
   g_brCh.count = 0;
   g_pearCh.likedCount = 0;
   g_brCh.likedCount = 0;
-  for (int i = 0; i < 3; i++) {
-    if (g_xv[i].items) HeapFree(GetProcessHeap(), 0, g_xv[i].items);
-    g_xv[i].items = (QueueItem*)0;
-    clear_xv(&g_xv[i]);
-  }
+  for (int i = 0; i < 3; i++) clear_xv(&g_xv[i]);
   LeaveCriticalSection(&g_cs);
   g_serverStarted = 0;
 }
@@ -1868,7 +2155,8 @@ enum MeasureKind {
   MK_SRC_MENU,
   MK_NOTE,
   MK_QUEUE_MANAGE,
-  MK_LIST_SHOWN
+  MK_LIST_SHOWN,
+  MK_BRIDGE /* Path=/kodi/...: "Run" sends it to the bridge */
 };
 
 typedef struct {
@@ -3112,6 +3400,7 @@ __declspec(dllexport) void Reload(void* data, void* rm, double* maxValue) {
   else if (wcs_ieq(typeBuf, L"Note")) m->kind = MK_NOTE;
   else if (wcs_ieq(typeBuf, L"QueueManage")) m->kind = MK_QUEUE_MANAGE;
   else if (wcs_ieq(typeBuf, L"ListShown")) m->kind = MK_LIST_SHOWN;
+  else if (wcs_ieq(typeBuf, L"Bridge")) m->kind = MK_BRIDGE;
   else m->kind = MK_COUNT;
 
   if (m->kind == MK_SEARCH_TEXT && !m->kbOwner) {
@@ -3128,6 +3417,9 @@ __declspec(dllexport) void Reload(void* data, void* rm, double* maxValue) {
   } else if (m->kind == MK_OPT_MENU) {
     LPCWSTR s = pRmReadString(rm, L"Key", L"", 1);
     wcs_copy(m->key, 24, s ? s : L"");
+  } else if (m->kind == MK_BRIDGE) {
+    LPCWSTR s = pRmReadString(rm, L"Path", L"", 1);
+    wcs_copy(m->strBuf, PATH_CAP, s ? s : L"");
   }
 }
 
@@ -3139,6 +3431,7 @@ __declspec(dllexport) double Update(void* data) {
     return g_pipActive ? 1.0 : 0.0;
   }
   if (m->kind == MK_SRC_SCAN) return src_scan(m);
+  if (m->kind == MK_BRIDGE) return 0.0;
   double val = 0.0;
 
   EnterCriticalSection(&g_cs);
@@ -3526,7 +3819,8 @@ static void seek_finish(MeasureData* m) {
 }
 
 /* When YouTube Music is not running, the bridge cannot connect to the queue channel. Sleep (for Kodi alone)
-   and refresh-after-source-change commands then reach its control port as regular HTTP requests. */
+   and refresh-after-source-change commands then reach its control port as regular HTTP requests, and so do
+   the buttons for Kodi. Every request is signed (ytm_auth.h). */
 static DWORD __stdcall ctl_thread_fn(void* param) {
   char* req = (char*)param;
   WSADATA wsa;
@@ -3540,12 +3834,11 @@ static DWORD __stdcall ctl_thread_fn(void* param) {
       a.sin_port = htons((unsigned short)BRIDGE_CTL_PORT);
       DWORD tmo = 3000;
       setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tmo, sizeof(tmo));
-      if (connect((UINT_PTR)s, &a, sizeof(a)) == 0) {
-        int n = 0;
-        while (req[n]) n++;
-        send(s, req, n, 0);
+      setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tmo, sizeof(tmo));
+      if (connect((UINT_PTR)s, &a, sizeof(a)) == 0 && send_all(s, req, str_len(req)) > 0) {
         char buf[256];
-        while (recv(s, buf, sizeof(buf), 0) > 0) {}
+        ULONGLONG until = GetTickCount64() + 10000ULL;
+        while (GetTickCount64() < until && recv(s, buf, sizeof(buf), 0) > 0) {}
       }
       closesocket(s);
     }
@@ -3554,19 +3847,37 @@ static DWORD __stdcall ctl_thread_fn(void* param) {
   return 0;
 }
 
-static int bridge_http_cmd(const char* cmd) { /* cmd: litery, cyfry i %20 zamiast spacji */
-  char* req = (char*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, 256);
-  if (!req) return 0;
-  int k = append_a(req, 0, 256, "GET /cmd?c=");
-  k = append_a(req, k, 256, cmd);
-  append_a(req, k, 256, " HTTP/1.1\r\nHost: 127.0.0.1\r\nX-YTM-Bridge: 1\r\nConnection: close\r\n\r\n");
-  HANDLE th = pin_dll() ? CreateThread((void*)0, 0, ctl_thread_fn, req, 0, (DWORD*)0) : (HANDLE)0;
+/* 1 = the request is on its way; nobody waits for the answer */
+static int bridge_post(const char* target) {
+  char* req = (char*)HeapAlloc(GetProcessHeap(), 0, 640);
+  HANDLE th = (HANDLE)0;
+  if (req && bridge_request(target, BRIDGE_CTL_PORT, req, 640) && pin_dll()) th = CreateThread((void*)0, 0, ctl_thread_fn, req, 0, (DWORD*)0);
   if (!th) {
-    HeapFree(GetProcessHeap(), 0, req);
+    if (req) HeapFree(GetProcessHeap(), 0, req);
     return 0;
   }
   CloseHandle(th);
   return 1;
+}
+
+static int bridge_http_cmd(const char* cmd) { /* cmd: letters, digits and %20 instead of a space */
+  char target[64];
+  append_a(target, append_a(target, 0, 64, "/cmd?c="), 64, cmd);
+  return bridge_post(target);
+}
+
+/* Type=Bridge: the path comes from the skin, and a variable in it from other programs, so only plain characters pass */
+static void run_bridge_measure(MeasureData* m) {
+  char target[200];
+  int n = 0;
+  for (; m->strBuf[n]; n++) {
+    WCHAR c = m->strBuf[n];
+    int ok = (c >= L'0' && c <= L'9') || (c >= L'A' && c <= L'Z') || (c >= L'a' && c <= L'z') || (n > 0 && (c == L'?' || c == L'=' || c == L'-')) || c == L'/';
+    if (!ok || n >= 199) return;
+    target[n] = (char)c;
+  }
+  target[n] = 0;
+  if (target[0] == '/') bridge_post(target);
 }
 
 static void sleep_without_channel(const WCHAR* what) {
@@ -3661,6 +3972,10 @@ static int exec_v19(MeasureData* m, LPCWSTR args) {
 __declspec(dllexport) void ExecuteBang(void* data, LPCWSTR args) {
   MeasureData* m = (MeasureData*)data;
   if (!m || !args) return;
+  if (m->kind == MK_BRIDGE) {
+    if (wcs_ieq(args, L"Run")) run_bridge_measure(m);
+    return;
+  }
 
   if (wcs_istartswith(args, L"Play ")) {
     int row = parse_int_w(args + 5, -1);
@@ -3906,6 +4221,7 @@ __declspec(dllexport) void ExecuteBang(void* data, LPCWSTR args) {
       }
       AllowSetForegroundWindow(ASFW_ANY);
       g_pipAcked = 0;
+      g_pipPendingUntilMs = now + 3000ULL;
       EnterCriticalSection(&g_cs);
       if (g_brCh.clientSock != INVALID_SOCKET) {
         ws_send_text(g_brCh.clientSock, "TOGGLEPIP");

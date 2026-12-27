@@ -9,8 +9,11 @@
 //                            [--restore] [--force] [--check] [--quiet]
 //
 // --configure-config turns on the local API that the bridge uses, and sets how the app starts (in the background, at sign-in).
+// The API answers only to the bridge: both know a random secret from the app's settings (see ytm_auth.mjs).
 // With --keep-options only the first setup does the second part: later the app's options are the user's own choice.
-// Exit codes: 0 = done, 1 = error, 2 = the patches do not fit this app version, nothing was changed
+// --restore puts back the app's original files and settings.
+// Exit codes: 0 = done, 1 = error, 2 = the patches do not fit this app version and the app was left as it is
+//   (with --configure-config an API that was open to everybody gets closed even then)
 // --check changes nothing: 0 = the app has exactly these patches, 3 = it has none or older ones
 
 import fs from "node:fs";
@@ -336,43 +339,100 @@ function saveBackup(asarPath, origPath) {
   }
 }
 
-function configurePearConfig(opts) {
+// What the widget sets in the options of the app, and what the app comes with
+const widgetOptions = (opts) => ({ tray: true, appVisible: Boolean(opts.visible), startAtLogin: true, resumeOnStart: true, autoUpdates: false });
+const APP_DEFAULTS = { tray: false, appVisible: true, startAtLogin: false, resumeOnStart: true, autoUpdates: true };
+const OUR_CLIENT = /^ytmusictaskbar-[0-9a-f]{32}$/;
+const originalSettingsFile = (opts) => path.join(path.dirname(opts.config), "ytmusictaskbar_original_settings.json");
+const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""));
+
+function writeJson(file, value) {
+  const tmpPath = `${file}.tmp.${process.pid}`;
+  try {
+    fs.writeFileSync(tmpPath, JSON.stringify(value, null, "\t"), "utf8");
+    fs.renameSync(tmpPath, file);
+  } catch (err) {
+    try { fs.unlinkSync(tmpPath); } catch {}
+    throw err;
+  }
+}
+
+// Versions up to 2.5.1 opened the API to every program and web page on this computer
+const isOpenApi = (api) => api?.enabled === true && api.authStrategy === "NONE" && api.hostname === "127.0.0.1" && api.port === 26538;
+
+// For --restore. Those versions also kept no copy of the settings: what they have set gets the values that the app comes with.
+function saveOriginalSettings(opts, cfg) {
+  const file = originalSettingsFile(opts);
+  if (fs.existsSync(file)) return;
+  const api = cfg.plugins?.["api-server"];
+  const options = {};
+  for (const [name, ours] of Object.entries(widgetOptions(opts))) {
+    const now = cfg.options?.[name];
+    options[name] = now === undefined || (isOpenApi(api) && now === ours) ? APP_DEFAULTS[name] : now;
+  }
+  writeJson(file, { options, apiServer: (!isOpenApi(api) && api) || null });
+}
+
+function restorePearConfig(opts) {
+  const file = originalSettingsFile(opts);
+  let cfg;
+  try { cfg = readJson(opts.config); } catch { return; }
+  const api = cfg.plugins?.["api-server"];
+  if (!isOpenApi(api) && !api?.authorizedClients?.some?.((id) => OUR_CLIENT.test(id))) return; // not set up by the widget
+  let original = {};
+  try { original = readJson(file); } catch {}
+  for (const [name, ours] of Object.entries(widgetOptions(opts))) {
+    // Another value is what the user has chosen since then
+    if (cfg.options?.[name] === ours) cfg.options[name] = original.options?.[name] ?? APP_DEFAULTS[name];
+  }
+  if (original.apiServer) cfg.plugins["api-server"] = original.apiServer;
+  else delete cfg.plugins["api-server"]; // the app's API is off unless someone turns it on
+  writeJson(opts.config, cfg);
+  fs.rmSync(file, { force: true });
+  log(opts, `Restored the original settings in ${opts.config}`);
+}
+
+// onlyAccess: the app itself cannot be patched. Its settings stay as they are, but an API that is open to everybody gets closed.
+function configurePearConfig(opts, { onlyAccess = false } = {}) {
   const cfgPath = opts.config;
   fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
   let cfg = {};
   if (fs.existsSync(cfgPath)) {
     try {
-      cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8"));
+      cfg = readJson(cfgPath);
     } catch {
       // Preserve unreadable file as backup before recreating
       try { fs.copyFileSync(cfgPath, `${cfgPath}.bak`); } catch {}
       cfg = {};
     }
   }
-  const keep = opts.keepOptions && cfg.plugins?.["api-server"]?.enabled === true;
+  const before = cfg.plugins?.["api-server"] || {};
+  if (onlyAccess && !isOpenApi(before)) return;
+  saveOriginalSettings(opts, cfg);
+  const keep = onlyAccess || (opts.keepOptions && before.enabled === true);
   if (!keep) {
-    cfg.options = cfg.options || {};
-    cfg.options.tray = true;
-    cfg.options.appVisible = opts.visible ? true : false;
-    cfg.options.startAtLogin = true;
-    cfg.options.resumeOnStart = true;
-    cfg.options.autoUpdates = false;
+    if (cfg.options?.autoUpdates !== false) log(opts, "The app no longer updates itself, because that would remove the patches. --restore turns its updates on again.");
+    cfg.options = { ...cfg.options, ...widgetOptions(opts) };
   }
 
-  cfg.plugins = cfg.plugins || {};
-  cfg.plugins["api-server"] = {
-    ...(cfg.plugins["api-server"] || {}),
-    enabled: true,
-    hostname: "127.0.0.1",
-    port: 26538,
-    authStrategy: "NONE",
-    useHttps: false,
-    authorizedClients: Array.isArray(cfg.plugins["api-server"]?.authorizedClients)
-      ? cfg.plugins["api-server"].authorizedClients
-      : [],
+  // While the API was open, any program could put itself on the list of known clients
+  const clients = Array.isArray(before.authorizedClients) && before.authStrategy !== "NONE" ? before.authorizedClients : [];
+  const isStrong = typeof before.secret === "string" && before.secret.length >= 32; // the app's own one is just the time of its first start
+  cfg.plugins = {
+    ...cfg.plugins,
+    "api-server": {
+      ...before,
+      enabled: true,
+      hostname: "127.0.0.1",
+      port: 26538,
+      authStrategy: "AUTH_AT_FIRST",
+      secret: isStrong ? before.secret : crypto.randomBytes(32).toString("base64url"),
+      useHttps: false,
+      authorizedClients: clients.some((id) => OUR_CLIENT.test(id)) ? clients : [...clients, `ytmusictaskbar-${crypto.randomBytes(16).toString("hex")}`],
+    },
   };
 
-  fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, "\t"), "utf8");
+  writeJson(cfgPath, cfg);
   log(opts, `Configured Pear Desktop config: ${cfgPath} (api-server=127.0.0.1:26538, ${keep ? "options kept" : `appVisible=${cfg.options.appVisible}`})`);
 }
 
@@ -386,6 +446,7 @@ function main() {
   const staleBackup = Boolean(appVersion && backupVersion && appVersion !== backupVersion);
 
   if (opts.restore) {
+    restorePearConfig(opts);
     if (!hasBackup) {
       log(opts, `No backup found at ${origPath}; nothing to restore.`);
       return;
@@ -444,6 +505,7 @@ function main() {
       `(patches for ${spec.targetApp || "another version"}). The app was left unchanged. ` +
       `Playlists, shuffle and starting in the background need a newer YTMusicTaskbar. Details: ${err.message}`
     );
+    if (opts.configureConfig) configurePearConfig(opts, { onlyAccess: true });
     process.exitCode = 2;
     return;
   }

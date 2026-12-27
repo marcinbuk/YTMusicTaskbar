@@ -17,6 +17,8 @@
 //   option:<Name>=<V>   sets an option of the measure (MovieFolder, Mode, ...)
 //   start               Rainmeter loads the skin
 //   play:<cover>        a track with this cover is playing (also before "start": music is already on)
+//   begin:<cover>       the same, but nobody waits until the cover is on the desktop
+//   slow:<ms>           the next time that the plugin changes the wallpaper, Windows needs so long for it
 //   pause | stop        playback is paused | nothing is playing
 //   bang:<command>      !CommandMeasure with this command
 //   wait:<ms>           time passes
@@ -67,7 +69,7 @@ static class WallpaperHarness
     static readonly Dictionary<string, IntPtr> Strings = new Dictionary<string, IntPtr>();
 
     static string sandbox, pluginPath, transcoded, stateFile, visibleFile;
-    static int setCalls;
+    static int setCalls, slowMs;
 
     static IntPtr module, measure;
     static ReloadFn reload;
@@ -100,6 +102,7 @@ static class WallpaperHarness
 
     static int FakeSpi(uint action, uint uiParam, IntPtr pvParam, uint winIni)
     {
+        if (action == SPI_SETDESKWALLPAPER) Thread.Sleep(Interlocked.Exchange(ref slowMs, 0));
         lock (Gate)
         {
             if (action == SPI_GETDESKWALLPAPER)
@@ -233,13 +236,20 @@ static class WallpaperHarness
         Export<InitializeFn>("Initialize")(out measure, FakeRm);
     }
 
+    static void Unload()
+    {
+        finalize(measure);
+        FreeLibrary(module);
+        module = IntPtr.Zero;
+    }
+
     static void Exit()
     {
         if (module == IntPtr.Zero) return;
-        finalize(measure);
-        FreeLibrary(module);
-        if (GetModuleHandleW(Path.GetFileName(pluginPath)) != IntPtr.Zero) throw new Exception("The plugin was not unloaded");
-        module = IntPtr.Zero;
+        Unload();
+        // A plugin that is still busy unloads itself later
+        for (DateTime end = DateTime.UtcNow.AddSeconds(15); GetModuleHandleW(Path.GetFileName(pluginPath)) != IntPtr.Zero; Thread.Sleep(20))
+            if (DateTime.UtcNow > end) throw new Exception("The plugin was not unloaded");
     }
 
     // One skin update, like Rainmeter with DynamicVariables=1
@@ -290,11 +300,13 @@ static class WallpaperHarness
                 Player("1", Path.GetFileNameWithoutExtension(arg), arg);
                 if (module != IntPtr.Zero) Settle();
                 break;
+            case "begin": Player("1", Path.GetFileNameWithoutExtension(arg), arg); Run(700); break;
+            case "slow": slowMs = int.Parse(arg); break;
             case "pause": Options["State"] = "2"; Run(700); break;
             case "stop": Player("0", "", ""); Run(1500); break;
             case "bang": bang(measure, arg); Run(700); break;
             case "wait": Run(int.Parse(arg)); break;
-            case "refresh": Exit(); Start(); Settle(); break;
+            case "refresh": Unload(); Start(); Settle(); break;
             case "exit": Exit(); break;
             case "kill": Console.Out.Flush(); TerminateProcess(GetCurrentProcess(), 0); break;
             default: throw new Exception("Unknown step " + step);

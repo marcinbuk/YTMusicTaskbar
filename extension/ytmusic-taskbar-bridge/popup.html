@@ -11,12 +11,21 @@
     <img src="icons/icon-48.png" alt="" width="28" height="28" />
     <div class="hdr-text">
       <h1>YTMusicTaskbar Bridge</h1>
-      <div class="meta"><span id="versionLabel">v1.2.1</span><button id="updHint" class="link" type="button" data-i18n="updateHint" hidden>Update available</button></div>
+      <div class="meta"><span id="versionLabel">v1.3.0</span><button id="updHint" class="link" type="button" data-i18n="updateHint" hidden>Update available</button></div>
     </div>
     <button id="reconnectBtn" class="btn" type="button" data-i18n="reconnect" data-i18n-title="reconnectTitle" title="Reconnect to the taskbar widget on this PC">Reconnect</button>
   </header>
 
   <main>
+  <!-- Shown when the program on the widget's port is not the widget that this extension knows -->
+  <section class="setup" id="pairCard" hidden>
+    <h2 data-i18n="pairTitle">Pair with the widget again</h2>
+    <p data-i18n="pairText">The widget on this PC is not the one that this extension was paired with. That is normal after YTMusicTaskbar was installed again. If it was not, another program may be posing as the widget: do not pair then.</p>
+    <div class="actions">
+      <button id="pairBtn" class="btn main" type="button" data-i18n="pairAgain">Pair again</button>
+    </div>
+  </section>
+
   <!-- Shown when neither local connection works: the desktop app is missing or not running -->
   <section class="setup" id="setupCard" hidden>
     <h2 id="setupTitle" data-i18n="setupTitle">Taskbar widget not found</h2>

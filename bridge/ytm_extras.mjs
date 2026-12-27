@@ -225,20 +225,38 @@ export async function lyricsFromYtm(videoId) {
   return { lines, src: by || "YouTube Music" };
 }
 
-// "[mm:ss.xx] text" lines; one line may carry several times
+// "[mm:ss.xx] text" lines; one line may carry several times. Anybody can upload lyrics, so there are limits.
+const LRC_MAX_LINES = 1000;
+const LRC_MAX_LINE = 600; // characters, with the times
+const LRC_MAX_TAGS = 16;
+
 export function parseLrc(text) {
   const out = [];
-  for (const raw of String(text || "").split(/\r?\n/)) {
-    const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)];
+  for (const line of String(text || "").slice(0, LRC_MAX_LINES * LRC_MAX_LINE).split(/\r?\n/, LRC_MAX_LINES * 2)) {
+    const raw = line.slice(0, LRC_MAX_LINE);
+    const tags = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g)].slice(0, LRC_MAX_TAGS);
     if (!tags.length) continue;
-    const x = raw.replace(/\[[^\]]*\]/g, "").trim();
+    const x = raw.replace(/\[[^\][]*\]/g, "").trim();
     for (const m of tags) {
       const t = Math.round((Number(m[1]) * 60 + Number(m[2].replace(":", "."))) * 1000);
       if (Number.isFinite(t)) out.push({ t, e: 0, x });
     }
+    if (out.length >= LRC_MAX_LINES) break;
   }
   out.sort((a, b) => a.t - b.t);
   return out.length >= 2 ? out : null;
+}
+
+// The JSON of an answer, unless it is far bigger than lyrics can be
+async function smallJson(res, maxBytes = 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of res.body) {
+    size += chunk.length;
+    if (size > maxBytes) throw new Error("the answer is too big");
+    chunks.push(chunk);
+  }
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
 const firstArtist = (a) => String(a || "").split(/\s*(?:,|&| feat\.? | ft\.? | x )\s*/i)[0].trim();
@@ -253,7 +271,7 @@ export async function lyricsFromLrclib(title, artist, album, durSec) {
     const r = await fetch(url, { headers: { "User-Agent": LRCLIB_UA }, signal: AbortSignal.timeout(8000) });
     if (r.status === 404) return null;
     if (!r.ok) throw new Error(`lrclib HTTP ${r.status}`);
-    return r.json();
+    return smallJson(r);
   };
   const artist1 = firstArtist(artist);
   if (!title || !artist1) return null;
@@ -286,7 +304,10 @@ export function lyricAt(lines, posMs) {
       lo = mid + 1;
     } else hi = mid - 1;
   }
-  const nextText = (from) => lines.slice(from).find((l) => l.x)?.x || "";
+  const nextText = (from) => {
+    for (let k = from; k < lines.length; k++) if (lines[k].x) return lines[k].x;
+    return "";
+  };
   if (i < 0) return { cur: NOTE, nxt: nextText(0) };
   const line = lines[i];
   const over = line.e > 0 && posMs > line.e + 1500; // a break between lines

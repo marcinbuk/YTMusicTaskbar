@@ -2,11 +2,11 @@
  * YTMusicTaskbar Bridge — Manifest V3 Service Worker
  *
  * Bridges browser media tabs to the local YTMusicTaskbar Windows widget:
- *  - ws://127.0.0.1:8974 : WebNowPlaying-compatible Rainmeter adapter protocol (rev 3)
  *  - ws://127.0.0.1:8975 : YTMusicTaskbar queue, playlists, liked tracks, live streams & PiP bridge
+ *  - ws://127.0.0.1:8974 : WebNowPlaying-compatible Rainmeter adapter protocol (rev 3)
  *
- * Playback data stays on localhost (127.0.0.1). The popup asks the public GitHub API for the
- * newest release version only. No telemetry or analytics.
+ * Playback data stays on localhost (127.0.0.1), and goes only to a program that has proved to be the widget.
+ * The popup asks the public GitHub API for the newest release version only. No telemetry or analytics.
  * Based in part on WebNowPlaying by keifufu (MIT License).
  */
 (() => {
@@ -83,20 +83,37 @@
     return m < 60 ? `${m}:${pad2(s)}` : `${Math.floor(m / 60)}:${pad2(m % 60)}:${pad2(s)}`;
   }
 
+  // Only the settings we know, with values of the right kind
+  function cleanSettings(from) {
+    const out = {};
+    for (const [key, standard] of Object.entries(DEFAULT_SETTINGS)) {
+      const v = from?.[key];
+      const fits = Array.isArray(standard)
+        ? Array.isArray(v) && v.length <= 100 && v.every((x) => typeof x === "string" && x.length <= 100)
+        : typeof v === typeof standard;
+      out[key] = fits ? v : standard;
+    }
+    return out;
+  }
+
   async function loadSettings() {
     try {
-      const res = await chrome.storage.local.get({ ...DEFAULT_SETTINGS });
-      return { ...DEFAULT_SETTINGS, ...(res || {}) };
+      return cleanSettings(await chrome.storage.local.get({ ...DEFAULT_SETTINGS }));
     } catch {
-      return { ...DEFAULT_SETTINGS };
+      return cleanSettings();
     }
   }
 
   async function saveSettingsToStorage(next) {
     try {
-      await chrome.storage.local.set({ ...DEFAULT_SETTINGS, ...next });
+      await chrome.storage.local.set(cleanSettings(next));
     } catch {}
   }
+
+  // The content scripts live inside websites and do not need the storage: the widget's key is in it
+  try {
+    chrome.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" })?.catch?.(() => {});
+  } catch {}
 
   const SESSION_STATE_KEY = "ytmBridgeSession";
   let sessionPipResolved = false;
@@ -139,7 +156,8 @@
       ]
         .map((val) => {
           if (typeof val === "string") {
-            return val.length === 0 ? String.fromCharCode(1) : val.replaceAll("|", "\\|");
+            // A backslash at the end would hide the "|" that ends the field
+            return val.replace(/\\+$/, "").replaceAll("|", "\\|") || String.fromCharCode(1);
           }
           if (typeof val === "boolean") return val ? 1 : 0;
           return val;
@@ -148,13 +166,84 @@
     );
   }
 
-  async function convertBlobToJpeg(blob) {
-    const bmp = await createImageBitmap(blob);
-    const canvas = new OffscreenCanvas(bmp.width, bmp.height);
-    const ctx = canvas.getContext("2d");
-    ctx?.drawImage(bmp, 0, 0);
+  // --- Covers ---------------------------------------------------------------
+  // Their addresses come from websites. So we ask only the picture servers of the supported sites, only over HTTPS: no
+  // page can make the extension call a program on this PC or a device at home. And we pass on only pictures that we have
+  // unpacked and packed again ourselves.
+  const COVER_HOSTS = [
+    "ytimg.com", "googleusercontent.com", "ggpht.com", "www.gstatic.com", "scdn.co", "spotifycdn.com", "sndcdn.com",
+    "jtvnw.net", "kick.com", "mzstatic.com", "dzcdn.net", "bcbits.com", "nflxso.net", "nflximg.net", "resources.tidal.com",
+    "pandora.com", "p-cdn.com", "radio-addict.com", "userapi.com", "yandex.net",
+  ];
+  const COVER_BYTES = 8 * 1024 * 1024;
+  const COVER_PIXELS = 40e6;
+  const COVER_SIDE = 1280;
+  const COVER_MS = 8000;
+
+  // The address as it may be fetched, or ""
+  function coverUrl(value) {
+    if (typeof value !== "string" || value.length > 2048) return "";
+    let url;
+    try { url = new URL(value); } catch { return ""; }
+    if (url.protocol === "http:") url.protocol = "https:"; // the picture servers have both
+    if (url.protocol !== "https:" || url.port || url.username || url.password) return "";
+    return COVER_HOSTS.some((h) => url.hostname === h || url.hostname.endsWith(`.${h}`)) ? url.href : "";
+  }
+
+  // Width and height of a PNG, WebP or JPEG, read before it is unpacked: a small file can hold a picture that needs
+  // gigabytes of memory. [0, 0] = something else.
+  function pictureSize(b) {
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    const tag = (at) => String.fromCharCode(...b.subarray(at, at + 4));
+    try {
+      if (v.getUint32(0) === 0x89504e47) return [v.getUint32(16), v.getUint32(20)];
+      if (tag(0) === "RIFF" && tag(8) === "WEBP") {
+        if (tag(12) === "VP8X") return [(v.getUint32(24, true) & 0xffffff) + 1, (v.getUint32(26, true) >>> 8) + 1];
+        if (tag(12) === "VP8L") return [(v.getUint32(21, true) & 0x3fff) + 1, ((v.getUint32(21, true) >>> 14) & 0x3fff) + 1];
+        if (tag(12) === "VP8 ") return [v.getUint16(26, true) & 0x3fff, v.getUint16(28, true) & 0x3fff];
+      }
+      if (v.getUint16(0) !== 0xffd8) return [0, 0];
+      for (let at = 2; b[at] === 0xff; ) {
+        const kind = b[at + 1];
+        if (kind === 0xff) at += 1;
+        else if (kind >= 0xc0 && kind <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(kind)) return [v.getUint16(at + 7), v.getUint16(at + 5)];
+        else at += 2 + v.getUint16(at + 2);
+      }
+    } catch {} // the file ends too early
+    return [0, 0];
+  }
+
+  // Downloads and unpacks a picture; null = there is none that we would show
+  async function openPicture(url) {
+    const res = await fetch(url, { credentials: "omit", redirect: "error", signal: AbortSignal.timeout(COVER_MS) });
+    if (!res.ok || !res.body || Number(res.headers.get("content-length")) > COVER_BYTES) {
+      res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const reader = res.body.getReader();
+    const parts = [];
+    let size = 0;
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
+      size += part.value.byteLength;
+      if (size > COVER_BYTES) {
+        reader.cancel().catch(() => {});
+        return null;
+      }
+      parts.push(part.value);
+    }
+    const blob = new Blob(parts);
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const [width, height] = pictureSize(bytes);
+    if (!width || !height || width * height > COVER_PIXELS) return null;
+    return { bmp: await createImageBitmap(blob), size, png: bytes[0] === 0x89 };
+  }
+
+  // A part of the picture in the size and format we want
+  async function packPicture(bmp, type, quality, [x, y, w, h], [width, height]) {
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext("2d")?.drawImage(bmp, x, y, w, h, 0, 0, width, height);
     bmp.close();
-    return await canvas.convertToBlob({ type: "image/jpeg", quality: 0.92 });
+    return (await canvas.convertToBlob({ type, quality })).arrayBuffer();
   }
 
   function ytCoverCandidates(url) {
@@ -179,34 +268,35 @@
     return out;
   }
 
-  async function sendCoverArt(adapterConn, playerId, coverUrl, isRetry) {
-    if (!coverUrl) return false;
+  async function sendCoverArt(adapterConn, playerId, coverAddress, isRetry) {
+    if (!coverAddress) return false;
     if (isRetry) {
       const prev = adapterConn.coverTry.get(playerId);
-      if (prev && prev.u === coverUrl && Date.now() - prev.ts < 3000) return false;
+      if (prev && prev.u === coverAddress && Date.now() - prev.ts < 3000) return false;
     }
-    adapterConn.coverTry.set(playerId, { u: coverUrl, ts: Date.now() });
+    adapterConn.coverTry.set(playerId, { u: coverAddress, ts: Date.now() });
 
-    for (const url of ytCoverCandidates(coverUrl)) {
+    for (const url of ytCoverCandidates(coverAddress)) {
       try {
-        const res = await fetch(url);
-        if (!res.ok) continue;
-        const ct = (res.headers.get("content-type") || "").toLowerCase();
-        const blob = await res.blob();
-        if (blob.size < 1200 && url.includes("ytimg.com") && url.includes("maxresdefault")) continue;
-        const buf =
-          ct.includes("image/jpeg") || ct.includes("image/jpg") || ct.includes("image/png")
-            ? await blob.arrayBuffer()
-            : await (await convertBlobToJpeg(blob)).arrayBuffer();
+        const pic = await openPicture(url);
+        if (!pic) continue;
+        const { width, height } = pic.bmp;
+        if (pic.size < 1200 && url.includes("ytimg.com") && url.includes("maxresdefault")) {
+          pic.bmp.close(); // the grey picture that YouTube has instead of a missing one
+          continue;
+        }
+        const scale = Math.min(1, COVER_SIDE / Math.max(width, height));
+        const size = [width, height].map((side) => Math.max(1, Math.round(side * scale)));
+        const buf = await packPicture(pic.bmp, pic.png ? "image/png" : "image/jpeg", 0.92, [0, 0, width, height], size);
         if (buf.byteLength < 64) continue;
-        if (players.get(String(playerId))?.cover && players.get(String(playerId)).cover !== coverUrl) {
+        if (players.get(String(playerId))?.cover && players.get(String(playerId)).cover !== coverAddress) {
           return false;
         }
         const packet = new ArrayBuffer(4 + buf.byteLength);
         new DataView(packet).setUint32(0, playerId, true);
         new Uint8Array(packet, 4).set(new Uint8Array(buf));
         adapterConn.send(packet);
-        adapterConn.coverOk.set(playerId, coverUrl);
+        adapterConn.coverOk.set(playerId, coverAddress);
         return true;
       } catch {}
     }
@@ -225,6 +315,7 @@
     communicationRevision = null;
     versionTimeout = null;
     isClosed = false;
+    turn = 0; // of the attempts to connect: only the last one counts
     executeEvent;
 
     constructor(adapter, executeEvent) {
@@ -233,8 +324,13 @@
       this.init();
     }
 
-    init() {
-      if (this.isClosed) return;
+    // WebNowPlaying cannot prove who it is, so the widget is asked about it first. While the widget is not connected there
+    // is nobody to ask; as soon as it is, it starts this again (qReady).
+    async init() {
+      const turn = ++this.turn;
+      const ours = qw ? await qWnpIsOurs() : null;
+      if (ours === null || turn !== this.turn || this.isClosed) return;
+      if (!ours) return this.retry();
       try {
         this.ws = new WebSocket(`ws://127.0.0.1:${this.adapter.port}`);
         this.ws.onopen = this.onOpen.bind(this);
@@ -260,6 +356,7 @@
     }
 
     cleanup() {
+      this.turn++;
       this.cache = new Map();
       this.coverOk = new Map();
       this.coverTry = new Map();
@@ -486,11 +583,10 @@
   const disconnectTimers = new Map();
   const players = new Map();
   const ports = new Map();
+  const portOwners = new Map(); // the name of a connection -> the tab and frame that it belongs to
   const sockets = new Map();
-  const infoPorts = new Map();
   let activePortId = null;
   let currentSettings = { ...DEFAULT_SETTINGS };
-  let infoSeq = 0;
   let pollTimer = null;
 
   function sendEventResult(portNum, eventId, result) {
@@ -504,9 +600,6 @@
     const active = players.get(activePortId ?? "") ?? EMPTY_PLAYER;
     for (const conn of sockets.values()) {
       conn.sendUpdate(active, players, prevPlayer, delta);
-    }
-    for (const p of infoPorts.values()) {
-      try { p.postMessage({ player: active }); } catch {}
     }
   }
 
@@ -570,6 +663,7 @@
           return;
         }
         for (const p of ports.values()) {
+          if (siteIsOff(portSite(p))) continue;
           try { p.postMessage({ event: "getPlayerOptimized" }); } catch {}
         }
       }, 250);
@@ -579,12 +673,47 @@
     }
   }
 
+  // Which site a tab shows. The browser tells us the address of the page behind a connection; what the page says about
+  // itself does not count, any page could call itself "YouTube". Frames inside a page count only for YouTube's player.
+  const SITE_HOSTS = {
+    "www.youtube.com": "YouTube",
+    "music.youtube.com": "YouTube Music",
+    "open.spotify.com": "Spotify",
+    "soundcloud.com": "SoundCloud",
+    "www.twitch.tv": "Twitch",
+    "kick.com": "Kick",
+    "www.netflix.com": "Netflix",
+    "music.apple.com": "Apple Music",
+    "www.deezer.com": "Deezer",
+    "listen.tidal.com": "Tidal",
+    "www.pandora.com": "Pandora",
+    "www.radio-addict.com": "Radio Addict",
+    "vk.com": "VK",
+    "music.yandex.ru": "Yandex Music",
+    "music.yandex.com": "Yandex Music",
+  };
+
+  function portSite(port) {
+    let url;
+    try { url = new URL(port.sender?.url); } catch { return ""; }
+    if (url.protocol !== "https:") return "";
+    if (url.hostname === "www.youtube.com" && url.pathname.startsWith("/embed")) return "YouTube Embeds";
+    if (port.sender.frameId) return "";
+    if (url.hostname === "bandcamp.com" || url.hostname.endsWith(".bandcamp.com")) return "Bandcamp";
+    return Object.hasOwn(SITE_HOSTS, url.hostname) ? SITE_HOSTS[url.hostname] : "";
+  }
+
   function siteIsOff(name) {
-    return Boolean(name) && (currentSettings.disabledSites || []).includes(name);
+    const off = currentSettings.disabledSites;
+    return off.includes(name) || (name === "YouTube Embeds" && off.includes("YouTube")); // one switch for both
   }
 
   // The popup turned a site off: its player leaves the widget at once, not when the tab is closed
   function dropTurnedOffPlayers() {
+    if (qPipPortId && ports.has(qPipPortId) && siteIsOff(portSite(ports.get(qPipPortId)))) {
+      qPipPortId = null;
+      qSendPipState(false);
+    }
     const off = [...players].filter(([, pl]) => siteIsOff(pl.name));
     if (off.length === 0) return;
     for (const [id] of off) players.delete(id);
@@ -593,47 +722,65 @@
     qForgetGoneSite();
   }
 
+  // A player as the page describes it: known fields only, of the right kind. Its site is not the page's to decide.
+  function cleanPlayer(raw, site) {
+    const out = {};
+    for (const [key, standard] of Object.entries(EMPTY_PLAYER)) {
+      const v = raw[key];
+      if (key === "id" || v === undefined || v === null) continue;
+      if (key === "name") out.name = v ? site : "";
+      else if (key === "cover") out.cover = coverUrl(v);
+      else if (typeof standard === "string") out[key] = cleanCell(v, 500);
+      else if (typeof standard === "boolean") out[key] = Boolean(v);
+      else if (Number.isFinite(Number(v))) out[key] = key.endsWith("At") ? Math.min(Number(v), Date.now()) : Number(v);
+    }
+    return out;
+  }
+
   function onPortMessage(msg, port) {
+    const site = portSite(port);
+    if (!msg || typeof msg !== "object" || siteIsOff(site)) return;
     switch (msg.event) {
       case "ytmQueue":
-        qOnMsg(port.name, msg.items, msg.site);
+        qOnMsg(port, msg.items);
         break;
       case "ytmPlaylists":
-        plOnMsg(port.name, msg.items, msg.site);
+        plOnMsg(port, msg.items);
         break;
       case "ytmLiked":
-        likedOnMsg(port.name, msg.items, msg.site);
+        likedOnMsg(port, msg.items);
         break;
       case "ytmSearchRes":
-        searchOnMsg(port.name, msg.seq, msg.items, msg.err, msg.label || msg.site);
+        searchOnMsg(port, msg);
         break;
       case "pipState":
-        qOnPipState(port.name, !!msg.active);
+        qOnPipState(port.name, site, Boolean(msg.active));
         break;
       case "pipAck":
-        qOnPipAck();
+        qOnPipAck(port.name);
         break;
       case "pipToggleResult":
-        qOnPipToggleResult(port.name, msg.res);
+        qOnPipToggleResult(port.name, msg);
         break;
       case "player": {
         if (!msg.player || Object.keys(msg.player).length === 0) break;
         const prev = players.get(port.name);
         // The first message of a player names its site. Without a name it is a late change of a player that is gone.
-        if (siteIsOff(msg.player.name) || (!prev && msg.player.name === undefined)) break;
+        if (!prev && msg.player.name === undefined) break;
+        const delta = cleanPlayer(msg.player, site);
         const wasPlaying = Boolean(
           prev && prev.state === StateMode.PLAYING && (prev.volume ?? 100) > 0 && (prev.title || "").length > 0
         );
         const prevTitle = prev?.title || "";
         let clearedTitle = false;
-        let activeAt = msg.player.activeAt ?? prev?.activeAt ?? 0;
-        if ((msg.player.title ?? prev?.title ?? "").length === 0) {
+        let activeAt = delta.activeAt ?? prev?.activeAt ?? 0;
+        if ((delta.title ?? prev?.title ?? "").length === 0) {
           activeAt = 0;
           clearedTitle = true;
         }
         const next = {
           ...(prev || EMPTY_PLAYER),
-          ...msg.player,
+          ...delta,
           id: prev?.id ?? parseInt(port.name, 10),
           activeAt,
         };
@@ -644,9 +791,9 @@
         if (nowPlaying && (!wasPlaying || (next.title !== prevTitle && next.title.length > 0))) {
           qNotifyExtPlaying(next.name || "Browser");
         }
-        if (msg.player.activeAt || clearedTitle) recomputeActivePlayer();
-        if (clearedTitle) msg.player.activeAt = activeAt;
-        broadcastUpdate(prev ?? null, msg.player);
+        if (delta.activeAt || clearedTitle) recomputeActivePlayer();
+        if (clearedTitle) delta.activeAt = activeAt;
+        broadcastUpdate(prev ?? null, delta);
         break;
       }
     }
@@ -654,6 +801,7 @@
 
   async function initSockets() {
     currentSettings = await loadSettings();
+    dropTurnedOffPlayers();
     for (const [portNum, conn] of sockets.entries()) {
       conn.close();
       sockets.delete(portNum);
@@ -666,57 +814,61 @@
     ensurePollTimer();
   }
 
-  chrome.runtime.onConnect.addListener((port) => {
-    if (port.name === "info") {
-      const id = infoSeq++;
-      infoPorts.set(id, port);
-      port.onDisconnect.addListener(() => infoPorts.delete(id));
-      port.onMessage.addListener((cmd) => executeEvent(0, "3", `${activePortId} 0 ${cmd}`));
-      return;
-    }
+  // A name belongs to the tab and frame that came with it first: nobody can take over or end the connection of another
+  // tab. The names themselves are only known to their owners.
+  function portIsWelcome(port) {
+    const id = Number(port.name);
+    if (!Number.isInteger(id) || id < 1 || id > 1e9 || String(id) !== port.name) return false;
+    if (!port.sender?.tab || !portSite(port)) return false;
+    const owner = `${port.sender.tab.id}/${port.sender.frameId || 0}`;
+    if ((portOwners.get(port.name) ?? owner) !== owner) return false;
+    portOwners.set(port.name, owner);
+    return true;
+  }
 
+  function forgetPort(name) {
+    disconnectTimers.delete(name);
+    portOwners.delete(name);
+    players.delete(name);
+    qPortTabs.delete(name);
+    if (qPipPortId === name) {
+      qPipPortId = null;
+      qSendPipState(false);
+    }
+    recomputeActivePlayer();
+    broadcastUpdate(null, {});
+    qForgetGoneSite();
+  }
+
+  chrome.runtime.onConnect.addListener((port) => {
+    if (!portIsWelcome(port)) return;
     clearTimeout(disconnectTimers.get(port.name));
     disconnectTimers.delete(port.name);
     ports.set(port.name, port);
     ensurePollTimer();
+    qPortTabs.set(port.name, { tabId: port.sender.tab.id, windowId: port.sender.tab.windowId });
 
-    if (port.sender?.tab) {
-      qPortTabs.set(port.name, { tabId: port.sender.tab.id, windowId: port.sender.tab.windowId });
-    }
-
+    const lost = () => {
+      clearTimeout(recycleTimer);
+      if (ports.get(port.name) !== port) return; // the page has already connected again
+      ports.delete(port.name);
+      ensurePollTimer();
+      disconnectTimers.set(port.name, setTimeout(() => forgetPort(port.name), 5000));
+    };
     // Recycle port before Chrome's 5-minute MV3 port timeout
     const recycleTimer = setTimeout(() => {
-      ports.delete(port.name);
+      lost();
       try { port.disconnect(); } catch {}
     }, 250000);
 
     port.onMessage.addListener(onPortMessage);
-    port.onDisconnect.addListener(() => {
-      clearTimeout(recycleTimer);
-      ports.delete(port.name);
-      ensurePollTimer();
-      disconnectTimers.set(
-        port.name,
-        setTimeout(() => {
-          players.delete(port.name);
-          qPortTabs.delete(port.name);
-          if (qPipPortId === port.name) {
-            qPipPortId = null;
-            qSendPipState(false);
-          }
-          recomputeActivePlayer();
-          broadcastUpdate(null, {});
-          qForgetGoneSite();
-        }, 5000)
-      );
-    });
+    port.onDisconnect.addListener(lost);
   });
 
   chrome.runtime.onInstalled.addListener(async ({ reason }) => {
     try {
       if (reason === "install") {
-        const existing = await chrome.storage.local.get(null);
-        await chrome.storage.local.set({ ...DEFAULT_SETTINGS, ...(existing || {}) });
+        await saveSettingsToStorage(await chrome.storage.local.get(null));
       } else if (reason === "update") {
         await chrome.storage.local.remove("ytmLatestRelease");
       }
@@ -728,8 +880,14 @@
     qReconnectNow();
   });
 
+  // The settings and the list of all tabs are the popup's business. A content script lives inside a website: it may only
+  // read the settings, get a name for its connection and report how a button press ended.
+  const POPUP_ONLY = new Set(["saveSettings", "reconnectAll", "pairAgain", "getBridgeStatus"]);
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-    if (!msg || typeof msg !== "object") {
+    const ours = sender?.id === chrome.runtime.id;
+    const popup = ours && sender.url?.startsWith(chrome.runtime.getURL("popup.html"));
+    if (!msg || typeof msg !== "object" || !ours || (!popup && POPUP_ONLY.has(msg.event))) {
       sendResponse(null);
       return false;
     }
@@ -758,6 +916,10 @@
             qReconnectNow();
             sendResponse({ ok: true });
             break;
+          case "pairAgain":
+            await forgetWidget();
+            sendResponse({ ok: true });
+            break;
           case "getBridgeStatus": {
             const wnpConn = sockets.get(8974);
             const active = players.get(activePortId ?? "") ?? null;
@@ -777,6 +939,7 @@
               wnpConnected: Boolean(wnpConn?.isConnected),
               wnpVersion: wnpConn?.version || "",
               queueConnected: Boolean(qw && qw.readyState === WebSocket.OPEN),
+              pairing: pairState,
               pipActive: qPipActive,
               activeSite: qCurSite || active?.name || "",
               activePlayer: active
@@ -795,7 +958,9 @@
             break;
           }
           case "sendEventResult":
-            sendEventResult(msg.eventSocketPort, msg.eventId, msg.eventResult);
+            if (/^\d{1,15}$/.test(msg.eventId) && Object.values(EventResult).includes(msg.eventResult)) {
+              sendEventResult(msg.eventSocketPort, msg.eventId, msg.eventResult);
+            }
             sendResponse({ ok: true });
             break;
           case "getPortId": {
@@ -805,8 +970,8 @@
             }
             let id;
             do {
-              id = Math.floor(Math.random() * 1e9) + 1;
-            } while (ports.has(String(id)) || players.has(String(id)));
+              id = (crypto.getRandomValues(new Uint32Array(1))[0] % 1e9) + 1;
+            } while (portOwners.has(String(id)) || players.has(String(id)));
             sendResponse(id);
             break;
           }
@@ -824,7 +989,9 @@
   // YTMusicTaskbar Queue, Playlists, Liked Tracks & Picture-in-Picture Bridge
   // Local WebSocket server on ws://127.0.0.1:8975 (hosted by the widget's YTMQueue plugin)
   // =========================================================================
-  let qw = null;
+  let qw = null; // the connection to the widget, once it has proved to be the widget
+  let qTrying = null; // a connection that is still being opened or checked
+  let qTurn = 0; // of the attempts to connect: only the last one counts
   let qTimer = null;
   let qReconnectAttempts = 0;
   let qLast = "";
@@ -844,16 +1011,15 @@
   let searchItems = [];
 
   const qPortTabs = new Map();
-  const PIP_SITES = new Set([
-    "YouTube", "YouTube Embeds", "Twitch", "Kick", "Netflix",
-    "Plex", "Jellyfin", "Invidious", "VK", "Generic",
-  ]);
+  const PIP_SITES = new Set(["YouTube", "YouTube Embeds", "Twitch", "Kick", "Netflix", "VK"]);
   const Q_SITES = new Set(["YouTube", "SoundCloud", "Spotify", "YouTube Music", "Twitch", "Kick"]);
 
   let qPipPortId = null;
   let qPipActive = false;
   let qPipRestore = null;
   let qPipReqSeq = 0;
+  let qPipAsked = null; // the last click on the PiP button, until the tab it went to has answered
+  const PIP_ANSWER_MS = 5000;
 
   function qSendPipState(active) {
     sessionPipResolved = true;
@@ -869,13 +1035,16 @@
     }
   }
 
-  function qOnPipAck() {
+  // The page got the key that we asked the widget to press
+  function qOnPipAck(portId) {
+    if (qPipRestore?.portId !== portId || Date.now() - qPipRestore.ts > PIP_ANSWER_MS) return;
     if (qw && qw.readyState === WebSocket.OPEN) {
       try { qw.send("PIP_ACK"); } catch {}
     }
   }
 
-  function qOnPipState(portId, active) {
+  function qOnPipState(portId, site, active) {
+    if (!PIP_SITES.has(site)) return;
     if (active) {
       qPipPortId = portId;
       qSendPipState(true);
@@ -930,8 +1099,9 @@
   function qHandleTogglePip() {
     const id = qPickPipPortId();
     if (!id || !ports.has(id)) return;
+    qPipAsked = { portId: id, reqId: ++qPipReqSeq, ts: Date.now(), closing: qPipActive && id === qPipPortId };
     try {
-      ports.get(id).postMessage({ event: "togglePip", reqId: ++qPipReqSeq });
+      ports.get(id).postMessage({ event: "togglePip", reqId: qPipAsked.reqId });
     } catch {}
   }
 
@@ -965,17 +1135,28 @@
     }, 45);
   }
 
-  function qOnPipToggleResult(portId, res) {
+  // The answer can bring a window to the front and have a key pressed in it, so it counts only from the tab that was
+  // asked, once, and soon after the click
+  function qOnPipToggleResult(portId, { reqId, res }) {
+    const asked = qPipAsked;
+    if (!asked || asked.portId !== portId || asked.reqId !== reqId || Date.now() - asked.ts > PIP_ANSWER_MS) return;
+    qPipAsked = null;
     if (!res) return;
     if (res.ok) {
       qPipPortId = res.active ? portId : null;
       qSendPipState(!!res.active);
       return;
     }
-    if (res.needGesture) {
-      const ti = qPortTabs.get(portId);
-      if (ti?.tabId && ti?.windowId) qFocusTabForPip(portId, ti);
+    if (!res.needGesture) return;
+    if (asked.closing) {
+      // It had told us that its video was in PiP, but it was not. So the click was meant for the video that plays.
+      qPipPortId = null;
+      qSendPipState(false);
+      qHandleTogglePip();
+      return;
     }
+    const ti = qPortTabs.get(portId);
+    if (ti?.tabId && ti?.windowId) qFocusTabForPip(portId, ti);
   }
 
   function qNotifyExtPlaying(site) {
@@ -994,6 +1175,7 @@
   const qImgCache = new Map();
   const qSent = new Set();
   const qThumbQueue = [];
+  const THUMBS_WAITING = 400;
   let qThumbActive = 0;
 
   function qHash(str) {
@@ -1006,19 +1188,12 @@
   }
 
   async function qMakeThumb(url) {
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const blob = await res.blob();
-    const bmp = await createImageBitmap(blob);
-    const side = Math.min(bmp.width, bmp.height);
-    const sx = Math.floor((bmp.width - side) / 2);
-    const sy = Math.floor((bmp.height - side) / 2);
-    const canvas = new OffscreenCanvas(64, 64);
-    const ctx = canvas.getContext("2d");
-    ctx?.drawImage(bmp, sx, sy, side, side, 0, 0, 64, 64);
-    bmp.close();
-    const jpg = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 });
-    return await jpg.arrayBuffer();
+    const pic = await openPicture(url);
+    if (!pic) return null;
+    const { width, height } = pic.bmp;
+    const side = Math.min(width, height);
+    const middle = [Math.floor((width - side) / 2), Math.floor((height - side) / 2), side, side];
+    return packPicture(pic.bmp, "image/jpeg", 0.85, middle, [64, 64]);
   }
 
   function qPackThumb(hash8, buf) {
@@ -1033,6 +1208,7 @@
     while (qThumbActive < 4 && qThumbQueue.length > 0 && qw && qw.readyState === WebSocket.OPEN) {
       const { h, u } = qThumbQueue.shift();
       if (qSent.has(h)) continue;
+      if (qSent.size > 5000) qSent.clear();
       qSent.add(h);
       const cached = qImgCache.get(h);
       if (cached) {
@@ -1080,7 +1256,7 @@
     const addSet = new Set();
     for (const [it] of ranked) {
       const url = it.cover;
-      if (!url || !url.startsWith("http")) continue;
+      if (!url) continue;
       const h = qHash(url);
       if (!addSet.has(h) && !qSent.has(h)) {
         addSet.add(h);
@@ -1092,37 +1268,30 @@
       const rest = qThumbQueue.filter((j) => !addSet.has(j.h));
       qThumbQueue.length = 0;
       qThumbQueue.push(...add, ...rest);
-      if (qThumbQueue.length > 220) qThumbQueue.length = 220;
     } else {
-      const existing = new Set(qThumbQueue.map((j) => j.h));
-      for (const j of add) {
-        if (!existing.has(j.h)) {
-          existing.add(j.h);
-          qThumbQueue.push(j);
-        }
-      }
+      const waiting = new Set(qThumbQueue.map((j) => j.h));
+      qThumbQueue.push(...add.filter((j) => !waiting.has(j.h)));
     }
+    if (qThumbQueue.length > THUMBS_WAITING) qThumbQueue.length = THUMBS_WAITING;
     qPumpThumbs();
   }
 
   function qPickEntry() {
-    if (activePortId && ports.has(activePortId)) {
-      const pl = players.get(activePortId);
-      const nm = pl?.name || "";
-      if (!nm || Q_SITES.has(nm)) return { id: activePortId, port: ports.get(activePortId), site: nm };
-      if (pl?.state === StateMode.PLAYING) return null;
+    const active = ports.get(activePortId);
+    if (active) {
+      const site = qPortSite(active);
+      if (site) return { id: activePortId, port: active, site };
+      if (players.get(activePortId)?.state === StateMode.PLAYING) return null;
     }
     let best = null;
     let bestAt = -1;
     for (const [id, port] of ports) {
       const pl = players.get(id);
-      const nm = pl?.name || "";
-      if (Q_SITES.has(nm)) {
-        const at = pl?.activeAt || 0;
-        if (at >= bestAt) {
-          bestAt = at;
-          best = { id, port, site: nm };
-        }
+      const site = pl?.name ? qPortSite(port) : "";
+      const at = pl?.activeAt || 0;
+      if (site && at >= bestAt) {
+        bestAt = at;
+        best = { id, port, site };
       }
     }
     return best;
@@ -1132,21 +1301,10 @@
     return qPickEntry()?.port || null;
   }
 
-  // A tab that plays nothing has no player name, but its address still says which site it is.
-  const Q_HOSTS = {
-    "www.youtube.com": "YouTube",
-    "music.youtube.com": "YouTube Music",
-    "open.spotify.com": "Spotify",
-    "soundcloud.com": "SoundCloud",
-    "www.twitch.tv": "Twitch",
-    "kick.com": "Kick",
-  };
-
+  // The site whose lists and search a tab can give to the widget, "" for all other tabs. It needs no player for that.
   function qPortSite(port) {
-    if (port.sender?.frameId) return "";
-    let site = "";
-    try { site = Q_HOSTS[new URL(port.sender?.url || "").hostname] || ""; } catch {}
-    return siteIsOff(site) ? "" : site;
+    const site = portSite(port);
+    return Q_SITES.has(site) && !siteIsOff(site) ? site : "";
   }
 
   function qSiteHasTab(site) {
@@ -1168,14 +1326,14 @@
   // Search needs no playback, so an open tab of a searchable site will do: first the site the widget shows, then any other.
   function qPickSearchPort() {
     const e = qPickEntry();
-    if (e?.site) return e.port;
+    if (e) return e.port;
     let other = null;
     for (const port of ports.values()) {
       const site = qPortSite(port);
       if (site && site === qCurSite) return port;
       if (site && !other) other = port;
     }
-    return other || e?.port || null;
+    return other;
   }
 
   // Only the tab that ran a search knows its rows. It is remembered by tab and frame: its port is replaced
@@ -1196,7 +1354,7 @@
     const port = query ? qPickSearchPort() : null;
     clearTimeout(qSearchTimer);
     qSearchFrom = { seq, tabId: port?.sender?.tab?.id, frameId: port?.sender?.frameId || 0, open: true };
-    const failed = () => searchOnMsg("", seq, null, true);
+    const failed = () => qSearchDone(seq, null);
     if (!port) return failed();
     try { port.postMessage({ event: "search", seq, query }); } catch { return failed(); }
     qSearchTimer = setTimeout(failed, SEARCH_LIMIT_MS); // a tab that hangs or sleeps never answers
@@ -1258,66 +1416,61 @@
 
   // Which tab may fill the lists: the one the widget plays. With none, the site that is shown keeps its place
   // while one of its tabs is open: another idle tab must not take it over and end a search being typed.
-  function qTakesList(portId, site) {
-    if (siteIsOff(site)) return false;
+  function qTakesList(port) {
+    const site = qPortSite(port);
+    if (!site) return false;
     const entry = qPickEntry();
-    if (entry?.id === portId) return true;
-    if (entry && Q_SITES.has(entry.site)) return false;
-    return !site || !qCurSite || site === qCurSite || !qSiteHasTab(qCurSite);
+    if (entry) return entry.id === port.name;
+    return !qCurSite || site === qCurSite || !qSiteHasTab(qCurSite);
   }
 
-  function qOnMsg(portId, items, site) {
-    if (!qTakesList(portId, site)) return;
-    const s = site || players.get(portId)?.name || qCurSite;
-    if (s) qSendSite(s);
+  function qOnMsg(port, items) {
+    if (!qTakesList(port)) return;
+    qSendSite(qPortSite(port));
     qSend(items);
   }
 
-  function plOnMsg(portId, items, site) {
-    if (!qTakesList(portId, site)) return;
-    const s = site || players.get(portId)?.name || qCurSite;
-    if (s) qSendSite(s);
+  function plOnMsg(port, items) {
+    if (!qTakesList(port)) return;
+    qSendSite(qPortSite(port));
     if (Array.isArray(items) && items.length > 0) {
-      plSite = s;
+      plSite = qCurSite;
       plLastFetch = Date.now();
       plSend(items, true);
     }
   }
 
-  function likedOnMsg(portId, items, site) {
-    if (!qTakesList(portId, site)) return;
-    const s = site || players.get(portId)?.name || qCurSite;
-    if (s) qSendSite(s);
+  function likedOnMsg(port, items) {
+    if (!qTakesList(port)) return;
+    qSendSite(qPortSite(port));
     likedInFlight = 0;
     if (Array.isArray(items)) {
-      likedSite = s;
+      likedSite = qCurSite;
       likedLastFetch = Date.now();
       likedSend(items, true, 0);
     }
   }
 
-  function searchOnMsg(portId, seq, items, err, label) {
+  function searchOnMsg(port, msg) {
+    const from = port.sender;
+    if (from.tab.id !== qSearchFrom.tabId || (from.frameId || 0) !== qSearchFrom.frameId) return; // it was not asked
+    qSearchDone(msg.seq, msg.err ? null : msg.items, qPortSite(port));
+  }
+
+  // items: null = the search has failed
+  function qSearchDone(seq, items, site = "") {
     if (seq !== qSearchFrom.seq || !qSearchFrom.open) return; // a newer search, or this one was already given up
     qSearchFrom.open = false;
     clearTimeout(qSearchTimer);
     if (!qw || qw.readyState !== WebSocket.OPEN) return;
-    if (err || !Array.isArray(items)) {
+    if (!Array.isArray(items)) {
       try { qw.send(`SEARCHRES ${seq} ERR\n`); } catch {}
       return;
     }
-    searchItems = items;
-    const lbl = cleanCell(label || players.get(portId)?.name || qCurSite || "");
-    const header = `SEARCHRES ${seq} NEW${lbl ? " " + lbl : ""}`;
-    const body = searchItems
-      .map((it, i) => {
-        const idx = typeof it.idx === "number" ? it.idx : i;
-        const h = it.cover && it.cover.startsWith("http") ? qHash(it.cover) : "";
-        return `${idx}\t${it.sel ? 1 : 0}\t${cleanCell(it.dur)}\t${cleanCell(it.title)}\t${cleanCell(it.artist)}\t${h}`;
-      })
-      .join("\n");
+    searchItems = trackRows(items.slice(0, 200));
     try {
-      qw.send(body ? `${header}\n${body}` : `${header}\n`);
-      if (searchItems.length > 0) qEnqueueCovers(searchItems, true, 0);
+      qw.send(`SEARCHRES ${seq} NEW${site ? ` ${site}` : ""}\n${trackText(searchItems)}`);
+      qEnqueueCovers(searchItems, true, 0);
     } catch {}
   }
 
@@ -1373,59 +1526,140 @@
     }
   }
 
-  function cleanCell(v) {
-    return String(v ?? "").replace(/[\t\r\n]+/g, " ").trim();
+  // The rows of the lists come from the pages: known fields only, as plain text of a sensible length
+  const MAX_ROWS = 5000;
+
+  function cleanCell(v, max = 200) {
+    const text = typeof v === "string" || typeof v === "number" ? String(v) : "";
+    return text.slice(0, max).replace(/[\u0000-\u001f]+/g, " ").trim();
   }
 
+  function rowsOf(items, toRow) {
+    const list = Array.isArray(items) ? items.slice(0, MAX_ROWS) : [];
+    return list.filter((it) => it && typeof it === "object").map(toRow);
+  }
+
+  const trackRows = (items) => rowsOf(items, (it, i) => ({
+    idx: Number.isInteger(it.idx) ? it.idx : i,
+    sel: Boolean(it.sel),
+    dur: cleanCell(it.dur, 40),
+    title: cleanCell(it.title),
+    artist: cleanCell(it.artist),
+    cover: coverUrl(it.cover),
+  }));
+
+  const playlistRows = (items) => rowsOf(items, (it) => ({
+    id: cleanCell(it.id, 400),
+    cat: it.cat === 1 ? 1 : 2,
+    active: Boolean(it.active),
+    title: cleanCell(it.title),
+    sub: cleanCell(it.sub),
+    cover: coverUrl(it.cover),
+  }));
+
+  const coverTag = (it) => (it.cover ? qHash(it.cover) : "");
+  const trackText = (rows) =>
+    rows.map((it) => `${it.idx}\t${it.sel ? 1 : 0}\t${it.dur}\t${it.title}\t${it.artist}\t${coverTag(it)}`).join("\n");
+
   function qSend(items) {
-    qItems = Array.isArray(items) ? items : [];
-    const msg =
-      "QUEUE\n" +
-      qItems
-        .map((it) => {
-          const h = it.cover && it.cover.startsWith("http") ? qHash(it.cover) : "";
-          return `${it.idx}\t${it.sel ? 1 : 0}\t${cleanCell(it.dur)}\t${cleanCell(it.title)}\t${cleanCell(it.artist)}\t${h}`;
-        })
-        .join("\n");
-    qLast = msg;
+    qItems = trackRows(items);
+    qLast = `QUEUE\n${trackText(qItems)}`;
     if (qw && qw.readyState === WebSocket.OPEN) {
-      qw.send(msg);
+      qw.send(qLast);
       qEnqueueCovers(qItems, true);
     }
   }
 
   function likedSend(items, allowClear = false, centerIdx = 0) {
-    if (Array.isArray(items) && (items.length > 0 || allowClear)) likedItems = items;
-    const msg =
-      "LIKED\n" +
-      likedItems
-        .map((it) => {
-          const h = it.cover && it.cover.startsWith("http") ? qHash(it.cover) : "";
-          return `${it.idx}\t${it.sel ? 1 : 0}\t${cleanCell(it.dur)}\t${cleanCell(it.title)}\t${cleanCell(it.artist)}\t${h}`;
-        })
-        .join("\n");
-    likedLast = msg;
+    if (Array.isArray(items) && (items.length > 0 || allowClear)) likedItems = trackRows(items);
+    likedLast = `LIKED\n${trackText(likedItems)}`;
     if (qw && qw.readyState === WebSocket.OPEN) {
-      qw.send(msg);
+      qw.send(likedLast);
       if (likedItems.length > 0) qEnqueueCovers(likedItems, true, centerIdx);
     }
   }
 
   function plSend(items, allowClear = false) {
-    if (Array.isArray(items) && (items.length > 0 || allowClear)) plItems = items;
-    const msg =
-      "PLAYLISTS\n" +
-      plItems
-        .map((it) => {
-          const h = it.cover && it.cover.startsWith("http") ? qHash(it.cover) : "";
-          return `${cleanCell(it.id)}\t${it.cat || 2}\t${it.active ? 1 : 0}\t${cleanCell(it.title)}\t${cleanCell(it.sub)}\t${h}`;
-        })
-        .join("\n");
-    plLast = msg;
+    if (Array.isArray(items) && (items.length > 0 || allowClear)) plItems = playlistRows(items);
+    const rows = plItems.map(
+      (it) => `${it.id}\t${it.cat}\t${it.active ? 1 : 0}\t${it.title}\t${it.sub}\t${coverTag(it)}`
+    );
+    plLast = `PLAYLISTS\n${rows.join("\n")}`;
     if (qw && qw.readyState === WebSocket.OPEN) {
-      qw.send(msg);
+      qw.send(plLast);
       qEnqueueCovers(plItems, false);
     }
+  }
+
+  // --- The widget: who is on the other side? ----------------------------------
+  // While the widget is not running, any program on this PC could open its ports, even one of another Windows user. So
+  // the widget gives us a key when we meet for the first time. After that every connection starts with a random question
+  // that only a program with this key can answer. Until it has, we send it nothing and do nothing that it says.
+  const PAIRING = "ytmPairing";
+  const MEETING_MS = 5000;
+  let pairing = null; // { id: this copy of the extension, key: "" before the first meeting }
+  let pairState = ""; // "ok"; "old" = a widget from before the keys; "changed" = not the widget that we know
+
+  const toHex = (bytes) => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const randomHex = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
+
+  async function hmac(key, text) {
+    const utf8 = new TextEncoder();
+    const k = await crypto.subtle.importKey("raw", utf8.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    return toHex(await crypto.subtle.sign("HMAC", k, utf8.encode(text)));
+  }
+
+  async function getPairing() {
+    if (pairing) return pairing;
+    const saved = (await chrome.storage.local.get(PAIRING))?.[PAIRING];
+    const known = /^[0-9a-f]{32}$/.test(saved?.id) && /^[0-9a-f]{64}$/.test(saved?.key);
+    pairing ??= known ? { id: saved.id, key: saved.key } : { id: randomHex(), key: "" };
+    return pairing;
+  }
+
+  function setPairState(state) {
+    pairState = state;
+    try {
+      chrome.action?.setBadgeText({ text: state === "changed" ? "!" : "" })?.catch?.(() => {});
+    } catch {}
+  }
+
+  // The first message on a connection decides. Gives back the state and, when it is "ok", the key.
+  async function qMeet(first, pair, question) {
+    const [, proof, offered] = /^HELLO ([0-9a-f]{64})(?: ([0-9a-f]{64}))?$/.exec(first) || [];
+    if (!proof) return [pair.key ? "changed" : "old"]; // an old widget starts with a command
+    const key = pair.key || offered;
+    return key && proof === (await hmac(key, `hello\n${question}`)) ? ["ok", key] : ["changed"];
+  }
+
+  // The user says that this is the widget: the next one that answers may introduce itself
+  async function forgetWidget() {
+    const ws = qw || qTrying;
+    qw = qTrying = null;
+    ws?.close();
+    pairing = { id: randomHex(), key: "" };
+    setPairState("");
+    await chrome.storage.local.remove(PAIRING);
+    qReconnectNow();
+  }
+
+  // WebNowPlaying, the other half of the widget, has no key. The widget looks up whether its port belongs to the same
+  // Rainmeter; if not, we do not even connect to it. An old widget cannot be asked.
+  let qWnpAnswer = null;
+
+  function qWnpIsOurs() {
+    if (pairState !== "ok") return Promise.resolve(true);
+    return new Promise((resolve) => {
+      qWnpAnswer?.(false);
+      const answer = (ours) => {
+        clearTimeout(limit);
+        qWnpAnswer = null;
+        resolve(ours);
+      };
+      const limit = setTimeout(() => answer(false), MEETING_MS);
+      qWnpAnswer = answer;
+      try { qw.send("WNPCHECK"); } catch { answer(false); }
+    });
   }
 
   function qReconnectDelay() {
@@ -1435,114 +1669,150 @@
   }
 
   function qReconnectNow() {
-    if (qw && (qw.readyState === WebSocket.OPEN || qw.readyState === WebSocket.CONNECTING)) return;
-    if (qTimer) {
-      clearTimeout(qTimer);
-      qTimer = null;
-    }
+    if (qw || qTrying) return;
     qReconnectAttempts = 0;
     qInit();
   }
 
-  function qInit() {
-    if (qTimer) {
-      clearTimeout(qTimer);
-      qTimer = null;
-    }
+  function qTryLater() {
+    clearTimeout(qTimer);
+    qTimer = setTimeout(qInit, qReconnectDelay());
+  }
+
+  async function qInit() {
+    clearTimeout(qTimer);
+    const turn = ++qTurn;
+    const question = randomHex();
+    let pair;
+    let ws;
     try {
-      qw = new WebSocket("ws://127.0.0.1:8975");
-      qw.onopen = () => {
-        qReconnectAttempts = 0;
-        qSent.clear();
-        if (qPendingExtPlay) {
-          qw.send(qPendingExtPlay);
-          qPendingExtPlay = "";
-        }
-        qw.send("PIPSTATE " + (qPipActive ? "1" : "0"));
-        if (qCurSite) qw.send("SITE " + qCurSite);
-        if (qLast) {
-          qw.send(qLast);
-          qEnqueueCovers(qItems, true);
-        }
-        if (plLast) {
-          qw.send(plLast);
-          qEnqueueCovers(plItems, false);
-        }
-        if (likedLast) qw.send(likedLast);
-        qReqAll();
-        plReqAll(false);
-      };
-      qw.onmessage = (ev) => {
-        const cmd = String(ev.data || "").trim();
-        if (cmd === "GET") {
-          qReqAll();
-          plReqAll(false);
-          if (likedLast && qw && qw.readyState === WebSocket.OPEN) qw.send(likedLast);
-        } else if (cmd === "GETPL") {
-          plReqAll(true);
-        } else if (cmd === "GETLIKED" || cmd === "GETLIKED FORCE") {
-          likedReqAll(cmd.includes("FORCE"));
-        } else if (cmd.startsWith("VIEWLIKED ")) {
-          const idx = parseInt(cmd.slice(10), 10);
-          if (!isNaN(idx) && idx >= 0) qEnqueueCovers(likedItems, true, idx);
-        } else if (cmd.startsWith("PLAYLIKED ")) {
-          const idx = parseInt(cmd.slice(10), 10);
-          if (!isNaN(idx)) {
-            const p = qPickPort();
-            if (p) {
-              try { p.postMessage({ event: "playLiked", idx }); } catch {}
-            }
-          }
-        } else if (cmd.startsWith("VIEW ")) {
-          const idx = parseInt(cmd.slice(5), 10);
-          if (!isNaN(idx) && idx >= 0) qEnqueueCovers(qItems, true, idx);
-        } else if (cmd.startsWith("PLAY ")) {
-          const idx = parseInt(cmd.slice(5), 10);
-          if (!isNaN(idx)) {
-            const p = qPickPort();
-            if (p) {
-              try { p.postMessage({ event: "playQueueIndex", idx }); } catch {}
-            }
-          }
-        } else if (cmd.startsWith("PLAYPL ")) {
-          const pid = cmd.slice(7).trim();
-          if (pid) {
-            const p = qPickPort();
-            if (p) {
-              try { p.postMessage({ event: "playPlaylist", pid }); } catch {}
-            }
-          }
-        } else if (cmd.startsWith("SEARCH ")) {
-          const m = cmd.match(/^SEARCH\s+(\d+)\s+(.+)$/);
-          if (m) qSearch(parseInt(m[1], 10), m[2].trim());
-        } else if (cmd.startsWith("SEARCHPLAY ")) {
-          const m = cmd.match(/^SEARCHPLAY\s+(\d+)\s+(\d+)$/);
-          if (m) qPlaySearchRow(parseInt(m[1], 10), parseInt(m[2], 10));
-        } else if (cmd.startsWith("VIEWX ")) {
-          const parts = cmd.slice(6).trim().split(/\s+/);
-          const mode = parseInt(parts[0], 10);
-          const off = parseInt(parts[1], 10);
-          if (mode === 3 && !isNaN(off) && off >= 0) qEnqueueCovers(searchItems, true, off);
-        } else if (cmd === "TOGGLEPIP") {
-          qHandleTogglePip();
-        }
-      };
-      qw.onclose = () => {
-        qw = null;
-        qThumbQueue.length = 0;
-        qTimer = setTimeout(() => {
-          qTimer = null;
-          qInit();
-        }, qReconnectDelay());
-      };
-      qw.onerror = () => {
-        try { qw?.close(); } catch {}
-      };
+      pair = await getPairing();
+      if (turn !== qTurn) return;
+      ws = new WebSocket(`ws://127.0.0.1:8975/v2?id=${pair.id}&n=${question}${pair.key ? "" : "&new=1"}`);
     } catch {
-      qTimer = setTimeout(() => {
-        qTimer = null;
-        qInit();
-      }, qReconnectDelay());
+      if (turn === qTurn) qTryLater();
+      return;
+    }
+    qTrying = ws;
+    const limit = setTimeout(() => ws.close(), MEETING_MS);
+    let waiting = null; // what the widget says while its first message is being checked
+    ws.onmessage = async (ev) => {
+      const text = String(ev.data || "").trim();
+      if (qw === ws) return qOnCommand(text);
+      if (waiting) return waiting.push(text);
+      waiting = [];
+      const [state, key] = await qMeet(text, pair, question).catch(() => ["changed"]);
+      if (qTrying !== ws) return;
+      setPairState(state);
+      if (state === "changed") return ws.close();
+      if (key && !pair.key) {
+        pairing = { id: pair.id, key };
+        chrome.storage.local.set({ [PAIRING]: pairing }).catch(() => {});
+      }
+      clearTimeout(limit);
+      qTrying = null;
+      qw = ws;
+      qReady();
+      if (state === "old") qOnCommand(text);
+      waiting.forEach(qOnCommand);
+    };
+    ws.onclose = () => {
+      clearTimeout(limit);
+      if (qTrying === ws) qTrying = null;
+      else if (qw === ws) qw = null;
+      else return;
+      qTryLater();
+    };
+    ws.onerror = () => {
+      try { ws.close(); } catch {}
+    };
+  }
+
+  // The widget is there and is ours: it gets everything we know
+  function qReady() {
+    qReconnectAttempts = 0;
+    qThumbQueue.length = 0;
+    qSent.clear();
+    sockets.forEach((conn) => conn.reconnectNow());
+    if (qPendingExtPlay) {
+      qw.send(qPendingExtPlay);
+      qPendingExtPlay = "";
+    }
+    qw.send("PIPSTATE " + (qPipActive ? "1" : "0"));
+    if (qCurSite) qw.send("SITE " + qCurSite);
+    if (qLast) {
+      qw.send(qLast);
+      qEnqueueCovers(qItems, true);
+    }
+    if (plLast) {
+      qw.send(plLast);
+      qEnqueueCovers(plItems, false);
+    }
+    if (likedLast) qw.send(likedLast);
+    qReqAll();
+    plReqAll(false);
+  }
+
+  // How the sites name their playlists; the pages put these names into addresses
+  const PLAYLIST_NAMES = {
+    "YouTube": /^[\w-]{2,100}$/,
+    "YouTube Music": /^[\w-]{2,100}$/,
+    "Spotify": /^sp:(collection|spotify:[\w:%.~-]{1,300})$/,
+    "SoundCloud": /^sc:\/(?!\/)[^\s\\]{1,300}$/,
+  };
+
+  function qOnCommand(cmd) {
+    if (cmd === "GET") {
+      qReqAll();
+      plReqAll(false);
+      if (likedLast && qw && qw.readyState === WebSocket.OPEN) qw.send(likedLast);
+    } else if (cmd === "WNPCHECK 1" || cmd === "WNPCHECK 0") {
+      qWnpAnswer?.(cmd === "WNPCHECK 1");
+    } else if (cmd === "GETPL") {
+      plReqAll(true);
+    } else if (cmd === "GETLIKED" || cmd === "GETLIKED FORCE") {
+      likedReqAll(cmd.includes("FORCE"));
+    } else if (cmd.startsWith("VIEWLIKED ")) {
+      const idx = parseInt(cmd.slice(10), 10);
+      if (!isNaN(idx) && idx >= 0) qEnqueueCovers(likedItems, true, idx);
+    } else if (cmd.startsWith("PLAYLIKED ")) {
+      const idx = parseInt(cmd.slice(10), 10);
+      if (!isNaN(idx)) {
+        const p = qPickPort();
+        if (p) {
+          try { p.postMessage({ event: "playLiked", idx }); } catch {}
+        }
+      }
+    } else if (cmd.startsWith("VIEW ")) {
+      const idx = parseInt(cmd.slice(5), 10);
+      if (!isNaN(idx) && idx >= 0) qEnqueueCovers(qItems, true, idx);
+    } else if (cmd.startsWith("PLAY ")) {
+      const idx = parseInt(cmd.slice(5), 10);
+      if (!isNaN(idx)) {
+        const p = qPickPort();
+        if (p) {
+          try { p.postMessage({ event: "playQueueIndex", idx }); } catch {}
+        }
+      }
+    } else if (cmd.startsWith("PLAYPL ")) {
+      const pid = cmd.slice(7).trim();
+      const e = qPickEntry();
+      if (PLAYLIST_NAMES[e?.site]?.test(pid)) {
+        try { e.port.postMessage({ event: "playPlaylist", pid }); } catch {}
+      }
+    } else if (cmd.startsWith("SEARCH ")) {
+      const m = cmd.match(/^SEARCH\s+(\d+)\s+(.+)$/);
+      if (m) qSearch(parseInt(m[1], 10), m[2].trim().slice(0, 300));
+    } else if (cmd.startsWith("SEARCHPLAY ")) {
+      const m = cmd.match(/^SEARCHPLAY\s+(\d+)\s+(\d+)$/);
+      if (m) qPlaySearchRow(parseInt(m[1], 10), parseInt(m[2], 10));
+    } else if (cmd.startsWith("VIEWX ")) {
+      const parts = cmd.slice(6).trim().split(/\s+/);
+      const mode = parseInt(parts[0], 10);
+      const off = parseInt(parts[1], 10);
+      if (mode === 3 && !isNaN(off) && off >= 0) qEnqueueCovers(searchItems, true, off);
+    } else if (cmd === "TOGGLEPIP") {
+      qHandleTogglePip();
     }
   }
 

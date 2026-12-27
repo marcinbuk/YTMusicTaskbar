@@ -49,7 +49,11 @@ test("every site the extension runs on has a switch in the popup", () => {
   assert.deepEqual([...sites].sort(), [...expected].sort());
 });
 
-test("the popup uses the names content.js checks", () => {
+test("the popup, the page's script and the background script use the same names", () => {
   const names = new Set([...read("content.js").matchAll(/name\s*:\s*"([^"]+)"/g)].map((x) => x[1]));
   for (const s of popupSites()) assert.ok(names.has(s), `content.js has no site named "${s}"`);
+  const table = /const SITE_HOSTS = (\{[\s\S]*?\});/.exec(read("sw.js"));
+  assert.ok(table, "sw.js has a list of the sites");
+  const { "*.bandcamp.com": _, ...hosts } = SITE_NAMES; // any artist's page: sw.js has a rule for it
+  assert.deepEqual(new Function(`return ${table[1]}`)(), hosts);
 });

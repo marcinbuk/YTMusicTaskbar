@@ -236,13 +236,106 @@ test("--keep-options: only the first setup chooses how the app starts", (t) => {
   assert.equal(readConfig(app).options.startAtLogin, true, "running the installer by hand sets it up again");
 });
 
+const OUR_CLIENT = /^ytmusictaskbar-[0-9a-f]{32}$/;
+const openApi = (more = {}) => ({ enabled: true, hostname: "127.0.0.1", port: 26538, authStrategy: "NONE", useHttps: false, secret: Date.now().toString(36), authorizedClients: [], ...more });
+
+test("only the bridge gets into the app's API, with a secret that stays the same", (t) => {
+  const app = setup(t, { current: appFiles("3.12.1") });
+  assert.equal(app.run(...INSTALLER_ARGS).code, 0);
+  const api = readConfig(app).plugins["api-server"];
+  assert.deepEqual([api.enabled, api.hostname, api.authStrategy, api.authorizedClients.length], [true, "127.0.0.1", "AUTH_AT_FIRST", 1]);
+  assert.match(api.authorizedClients[0], OUR_CLIENT);
+  assert.ok(api.secret.length >= 43);
+
+  // What the bridge makes of these settings is a token that the app accepts
+  const module = new URL("../bridge/ytm_auth.mjs", import.meta.url).href;
+  const r = spawnSync(process.execPath, ["--input-type=module", "-e", `import { pearToken } from ${JSON.stringify(module)}; process.stdout.write(pearToken());`],
+    { encoding: "utf8", env: { ...process.env, PEAR_CONFIG: app.config } });
+  const [head, body, mac] = r.stdout.split(".");
+  assert.equal(mac, crypto.createHmac("sha256", api.secret).update(`${head}.${body}`).digest("base64url"), r.stderr);
+  assert.equal(JSON.parse(Buffer.from(body, "base64url")).id, api.authorizedClients[0]);
+
+  app.run(...INSTALLER_ARGS, "--keep-options");
+  assert.deepEqual(readConfig(app).plugins["api-server"], api, "an update changes nothing");
+});
+
+test("an API that was open to everybody gets closed, also in an app that cannot be patched", (t) => {
+  for (const supported of [true, false]) {
+    const app = setup(t, { current: appFiles("3.13.0", { supported }) });
+    writeConfig(app, { options: OWN_OPTIONS, plugins: { "api-server": openApi({ authorizedClients: ["a program that let itself in"] }) } });
+    const r = app.run(...INSTALLER_ARGS, "--keep-options");
+    assert.equal(r.code, supported ? 0 : 2, r.output);
+    const { options, plugins: { "api-server": api } } = readConfig(app);
+    assert.deepEqual(options, OWN_OPTIONS);
+    assert.equal(api.authStrategy, "AUTH_AT_FIRST");
+    assert.equal(api.authorizedClients.length, 1);
+    assert.match(api.authorizedClients[0], OUR_CLIENT);
+    assert.ok(api.secret.length >= 43);
+  }
+});
+
+test("programs that somebody has allowed in the app itself keep their access", (t) => {
+  const app = setup(t, { current: appFiles("3.12.1") });
+  const secret = "k".repeat(40);
+  writeConfig(app, { plugins: { "api-server": openApi({ authStrategy: "AUTH_AT_FIRST", secret, authorizedClients: ["my remote"] }), sponsorblock: { enabled: true } } });
+  app.run(...INSTALLER_ARGS);
+  const { plugins } = readConfig(app);
+  assert.equal(plugins["api-server"].secret, secret);
+  assert.equal(plugins["api-server"].authorizedClients[0], "my remote");
+  assert.match(plugins["api-server"].authorizedClients[1], OUR_CLIENT);
+  assert.deepEqual(plugins.sponsorblock, { enabled: true });
+});
+
+test("restore puts the settings back, but keeps what was changed since then", (t) => {
+  const ownApi = { enabled: true, hostname: "0.0.0.0", port: 26538, authStrategy: "AUTH_AT_FIRST", secret: "own", authorizedClients: ["my remote"], useHttps: false };
+  for (const api of [undefined, ownApi]) {
+    const app = setup(t, { current: appFiles("3.12.1") });
+    const before = { url: "https://music.youtube.com", options: OWN_OPTIONS, plugins: api ? { "api-server": api } : {} };
+    writeConfig(app, before);
+    app.run(...INSTALLER_ARGS);
+    app.run(...INSTALLER_ARGS); // the second run must not take the widget's settings for the original ones
+    assert.equal(app.run("--restore").code, 0);
+    assert.deepEqual(readConfig(app), before);
+    assert.deepEqual(fs.readdirSync(path.dirname(app.config)), ["config.json"]);
+
+    app.run(...INSTALLER_ARGS);
+    const changed = readConfig(app);
+    changed.options.startAtLogin = false;
+    changed.options.language = "de";
+    writeConfig(app, changed);
+    app.run("--restore");
+    assert.deepEqual(readConfig(app).options, { ...OWN_OPTIONS, startAtLogin: false, language: "de" });
+  }
+});
+
+test("restore after an older widget, which kept no copy of the settings, gives the app's own defaults", (t) => {
+  const byWidget = { tray: true, appVisible: false, startAtLogin: true, resumeOnStart: true, autoUpdates: false, language: "pl" };
+  const defaults = { tray: false, appVisible: true, startAtLogin: false, resumeOnStart: true, autoUpdates: true, language: "pl" };
+  for (const updatedFirst of [true, false]) {
+    const app = setup(t, { current: patchedFiles("3.12.1"), backup: appFiles("3.12.1") });
+    writeConfig(app, { options: byWidget, plugins: { "api-server": openApi() } });
+    if (updatedFirst) app.run(...INSTALLER_ARGS, "--keep-options");
+    app.run("--restore");
+    assert.deepEqual(readConfig(app), { options: defaults, plugins: {} });
+  }
+});
+
+test("restore leaves the settings alone where the widget has never been", (t) => {
+  const app = setup(t, { current: appFiles("3.12.1") });
+  const own = { options: { startAtLogin: true, autoUpdates: false }, plugins: { "api-server": { enabled: true, authStrategy: "AUTH_AT_FIRST", authorizedClients: ["my remote"] } } };
+  writeConfig(app, own);
+  app.run("--restore");
+  assert.deepEqual(readConfig(app), own);
+});
+
 // The same two cases through the installer script that a silent widget update runs
 function runPostInstall(app, ...extra) {
   const inside = (...p) => path.join(app.dir, ...p);
   const rainmeter = inside("Rainmeter");
   fs.mkdirSync(path.join(rainmeter, "Plugins"), { recursive: true });
-  fs.writeFileSync(path.join(rainmeter, "Plugins", "WebNowPlaying.dll"), ""); // otherwise it would be downloaded
+  fs.writeFileSync(path.join(rainmeter, "Plugins", "WebNowPlaying.dll"), ""); // otherwise the log has a warning about it
   fs.copyFileSync(patcher, path.join(rainmeter, "patch_pear_asar.mjs"));
+  fs.copyFileSync(path.join(repoRoot, "bridge", "ytm_auth.ps1"), path.join(rainmeter, "ytm_auth.ps1"));
   fs.copyFileSync(app.patches, path.join(rainmeter, "pear_asar_patches.json"));
   const r = spawnSync("powershell.exe", [
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(repoRoot, "installer", "post_install.ps1"),
@@ -329,6 +422,41 @@ test("installer: a silent update refreshes what is there and starts again what S
   assert.match(fs.readFileSync(path.join(addon, "addon.xml"), "utf8"), /id="script\.ytmusictaskbar\.pip"/);
   assert.match(fs.readFileSync(gui, "utf8"), /esenabled">false</, "Kodi's settings are the user's own");
   assert.deepEqual(fs.readdirSync(inside("Kodi", "addons")), ["script.ytmusictaskbar.pip"], "no other add-ons are installed");
+});
+
+test("installer: makes the secret of the widget once, and lets in the copy of the extension that it puts on the PC", windowsOnly, (t) => {
+  const app = setup(t, { current: appFiles("3.13.0", { supported: false }) });
+  const file = (name) => path.join(app.dir, "Rainmeter", name);
+  runPostInstall(app);
+  const secret = fs.readFileSync(file(".bridge_token"), "utf8");
+  assert.match(secret, /^[0-9a-f]{64}$/);
+  // Chromium names an unpacked extension after its folder: the first half of SHA-256 over the path in UTF-16, with a-p for 0-f
+  const folder = path.join(app.dir, "install", "extension");
+  const id = [...crypto.createHash("sha256").update(folder[0].toUpperCase() + folder.slice(1), "utf16le").digest("hex").slice(0, 32)]
+    .map((c) => String.fromCharCode(97 + parseInt(c, 16))).join("");
+  assert.deepEqual(fs.readFileSync(file("ytm_dev_extensions.txt"), "utf8").trim().split(/\r?\n/), [id]);
+
+  fs.writeFileSync(file("ytm_dev_extensions.txt"), `my own\r\n${id}\r\n`);
+  runPostInstall(app);
+  assert.equal(fs.readFileSync(file(".bridge_token"), "utf8"), secret, "a second installation keeps the secret");
+  assert.equal(fs.readFileSync(file("ytm_dev_extensions.txt"), "utf8"), `my own\r\n${id}\r\n`);
+});
+
+test("installer: the helper for games that run as administrator is set up once, and an old one is not replaced without a question", windowsOnly, async (t) => {
+  const { app, inside, started } = installed(t);
+  // A stand-in for its script, which notes what it was asked to do
+  const helper = (status) => fs.writeFileSync(inside("Rainmeter", "AdminGameHotkeys.ps1"), `param([switch]$Enable, [switch]$Disable, [switch]$Offer)
+if (-not $PSBoundParameters.Count) { return "${status}" }
+Add-Content "${inside("started.txt")}" "${status}: $($PSBoundParameters.Keys)"
+`);
+  helper("off");
+  runPostInstall(app, "-InstallAdminHotkeys");
+  helper("on");
+  runPostInstall(app, "-InstallAdminHotkeys");
+  helper("outdated");
+  const log = runPostInstall(app, "-Update");
+  assert.deepEqual(await started("outdated"), ["off: Enable", "outdated: Offer"], log);
+  assert.match(log, /\[WARN\] The helper for games/);
 });
 
 test("installer: a widget that was closed stays closed after a silent update", windowsOnly, async (t) => {

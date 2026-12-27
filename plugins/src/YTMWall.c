@@ -116,6 +116,9 @@ typedef struct {
 
 /* kernel32.dll */
 __declspec(dllimport) HMODULE __stdcall GetModuleHandleW(LPCWSTR lpModuleName);
+__declspec(dllimport) BOOL __stdcall GetModuleHandleExW(DWORD flags, LPCWSTR lpModuleName, HMODULE* phModule);
+__declspec(dllimport) BOOL __stdcall FreeLibrary(HMODULE hModule);
+__declspec(dllimport) void __stdcall FreeLibraryAndExitThread(HMODULE hModule, DWORD exitCode);
 __declspec(dllimport) void* __stdcall GetProcAddress(HMODULE hModule, LPCSTR lpProcName);
 __declspec(dllimport) HANDLE __stdcall GetProcessHeap(void);
 __declspec(dllimport) void* __stdcall HeapAlloc(HANDLE hHeap, DWORD dwFlags, SIZE_T dwBytes);
@@ -200,6 +203,13 @@ typedef void (__stdcall *RmExecuteFn)(void* skin, LPCWSTR command);
 
 #define RECENT_MOVIES_CAP 32
 
+/* Limits for covers. A file of a few KB can claim to be 60000 pixels wide, and drawing it would take gigabytes of memory. */
+#define COVER_MIN_BYTES 65u
+#define COVER_MAX_BYTES (20u * 1024u * 1024u)
+#define COVER_MIN_SIDE 16u
+#define COVER_MAX_SIDE 8192u
+#define COVER_MAX_PIXELS (32ULL * 1024ULL * 1024ULL)
+
 static const GUID CLSID_JPEG = {
   0x557cf401u, 0x1a04u, 0x11d3u,
   { 0x9au, 0x73u, 0x00u, 0x00u, 0xf8u, 0x1eu, 0xf3u, 0x2eu }
@@ -219,12 +229,23 @@ static RmGetFn pRmGet = 0;
 static RmExecuteFn pRmExecute = 0;
 static ULONGLONG g_lastVolCloseMs = 0;
 
-static HANDLE g_thread = (HANDLE)0;
+/* The thread that draws. When the skin is closed while it is busy, nobody waits for it for long: it keeps the DLL loaded,
+   puts the wallpaper back itself and ends. Whoever needs this struct last frees it. */
+typedef struct {
+  volatile long stop;
+  int finished;    /* under g_cs: the thread no longer touches anything that is shared */
+  int alone;       /* under g_cs: nobody waits for the thread any more */
+  HANDLE previous; /* a thread that was left alone; this one starts its work when that one has ended */
+  HMODULE self;
+} Worker;
+
+static Worker* g_worker = 0;
+static HANDLE g_thread = (HANDLE)0;   /* of g_worker */
+static HANDLE g_previous = (HANDLE)0; /* of a thread that was left alone */
 static HANDLE g_evWork = (HANDLE)0;
-static volatile int g_stop = 0;
 static int g_refCount = 0;
 
-/* Used by the worker thread only, or after it has stopped */
+/* Used by the worker thread only, or after it has finished */
 static WCHAR g_origWall[PATH_CAP];   /* the user's own wallpaper, put back when playback stops */
 static WCHAR g_folderWall[PATH_CAP]; /* last MovieFolder picture set by this plugin */
 static WCHAR g_tempDir[260];
@@ -446,6 +467,25 @@ static int pick_random_movie_wallpaper(LPCWSTR folder, WCHAR* outPath, int cap) 
   return file_exists(outPath);
 }
 
+static int is_cover_size(const WIN32_FILE_ATTRIBUTE_DATA* fad) {
+  return (fad->dwFileAttributes & 0x10u) == 0 && fad->nFileSizeHigh == 0 &&
+         fad->nFileSizeLow >= COVER_MIN_BYTES && fad->nFileSizeLow <= COVER_MAX_BYTES;
+}
+
+/* Covers are JPEG or PNG files. Nothing else gets to GDI+, which also opens metafiles, for example. */
+static int is_cover_file(LPCWSTR path) {
+  WIN32_FILE_ATTRIBUTE_DATA fad;
+  if (!GetFileAttributesExW(path, 0, &fad) || !is_cover_size(&fad)) return 0;
+  HANDLE h = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, (void*)0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, (HANDLE)0);
+  if (h == INVALID_HANDLE_VALUE) return 0;
+  BYTE b[4];
+  DWORD rd = 0;
+  BOOL ok = ReadFile(h, b, sizeof(b), &rd, (void*)0);
+  CloseHandle(h);
+  if (!ok || rd != sizeof(b)) return 0;
+  return (b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) || (b[0] == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G');
+}
+
 static void init_temp_dir(void) {
   if (g_tempDir[0]) return;
   DWORD n = GetTempPathW(240, g_tempDir);
@@ -660,14 +700,15 @@ static int render_wallpaper_gdi(LPCWSTR srcPath, LPCWSTR dstPath, int mode) {
   void* srcImg = 0;
   if (GdipLoadImageFromFile(srcPath, &srcImg) != 0 || !srcImg) return 0;
 
+  /* So far GDI+ has only read the header */
   UINT uW = 0, uH = 0;
   GdipGetImageWidth(srcImg, &uW);
   GdipGetImageHeight(srcImg, &uH);
-  int srcW = (int)uW, srcH = (int)uH;
-  if (srcW < 16 || srcH < 16) {
+  if (uW < COVER_MIN_SIDE || uH < COVER_MIN_SIDE || uW > COVER_MAX_SIDE || uH > COVER_MAX_SIDE || (ULONGLONG)uW * uH > COVER_MAX_PIXELS) {
     GdipDisposeImage(srcImg);
     return 0;
   }
+  int srcW = (int)uW, srcH = (int)uH;
 
   int W = 1920, H = 1200;
   get_physical_screen_size(&W, &H);
@@ -867,6 +908,42 @@ static void normalize_cover_path(WCHAR* dst, int cap, LPCWSTR raw) {
   dst[i] = 0;
 }
 
+/* The length of dir, which ends with a backslash, when path is a file somewhere in it */
+static int inside(LPCWSTR path, LPCWSTR dir) {
+  int n = 0;
+  while (dir[n]) {
+    WCHAR a = path[n], b = dir[n];
+    if (a >= L'A' && a <= L'Z') a += 32;
+    if (b >= L'A' && b <= L'Z') b += 32;
+    if (a != b) return 0;
+    n++;
+  }
+  return path[n] ? n : 0;
+}
+
+/* WebNowPlaying writes every cover to %TEMP%. Other paths are not even looked at: one that leads to another computer would
+   send it the user's Windows sign-in data. */
+static int is_cover_path(LPCWSTR path) {
+  static WCHAR envTemp[PATH_CAP]; /* GetTempPathW prefers %TMP%, WebNowPlaying takes %TEMP% */
+  if (!envTemp[0]) {
+    WCHAR raw[PATH_CAP];
+    DWORD n = GetEnvironmentVariableW(L"TEMP", raw, PATH_CAP - 1);
+    if (n > 0 && n < PATH_CAP - 1) {
+      normalize_cover_path(envTemp, PATH_CAP - 1, raw);
+      int len = wcs_len(envTemp);
+      if (len > 0 && envTemp[len - 1] != L'\\') wcs_append(envTemp, PATH_CAP, L"\\");
+    }
+  }
+  init_temp_dir();
+  int n = inside(path, envTemp);
+  if (!n) n = inside(path, g_tempDir);
+  if (!n) return 0;
+  for (int i = n; path[i]; i++) {
+    if (path[i] == L':' || (path[i - 1] == L'\\' && path[i] == L'.' && path[i + 1] == L'.')) return 0;
+  }
+  return 1;
+}
+
 #ifdef WALL_TEST_NO_SPI
 static WCHAR g_testLastApplied[PATH_CAP];
 static int g_testApplyCount = 0;
@@ -904,8 +981,28 @@ static int restore_user_wallpaper(LPCWSTR movieFolder) {
   return 1;
 }
 
+/* When the skin was closed while music was playing */
+static void restore_after_music(void) {
+  if (g_wallState != WALL_MUSIC) return;
+  WCHAR folder[PATH_CAP];
+  WCHAR fallback[PATH_CAP];
+  EnterCriticalSection(&g_cs);
+  wcs_copy(folder, PATH_CAP, g_movieFolder);
+  wcs_copy(fallback, PATH_CAP, g_lastMoviePath);
+  LeaveCriticalSection(&g_cs);
+  if (!file_exists(fallback)) pick_random_movie_wallpaper(folder, fallback, PATH_CAP);
+  if (fallback[0]) apply_folder_picture(fallback, folder);
+  else restore_user_wallpaper(folder);
+  g_wallState = WALL_MOVIE;
+}
+
 static DWORD __stdcall wall_thread_fn(void* param) {
-  (void)param;
+  Worker* w = (Worker*)param;
+  HMODULE self = w->self;
+  if (w->previous) {
+    WaitForSingleObject(w->previous, INFINITE);
+    CloseHandle(w->previous);
+  }
   ULONG_PTR gdiToken = 0;
   GdiplusStartupInput gsi;
   zero_mem(&gsi, sizeof(gsi));
@@ -914,9 +1011,9 @@ static DWORD __stdcall wall_thread_fn(void* param) {
   load_saved(SAVED_ORIGINAL, g_origWall);
   load_saved(SAVED_FOLDER_PICTURE, g_folderWall);
 
-  while (!g_stop) {
+  while (!w->stop) {
     WaitForSingleObject(g_evWork, 1000);
-    if (g_stop) break;
+    if (w->stop) break;
 
     int job = JOB_NONE;
     int mode = MODE_AMBIENT;
@@ -946,7 +1043,7 @@ static DWORD __stdcall wall_thread_fn(void* param) {
         copied = CopyFileW(cover, srcCopy, 0);
       }
       int appliedOk = 0;
-      if (copied) {
+      if (copied && is_cover_file(srcCopy)) {
         g_toggleSlot ^= 1;
         WCHAR outPath[PATH_CAP];
         wcs_copy(outPath, PATH_CAP, g_tempDir);
@@ -960,7 +1057,7 @@ static DWORD __stdcall wall_thread_fn(void* param) {
         }
         write_diag(L"APPLY", 1, mode, g_wallState, L"", outPath, (ren << 1) | spi);
       } else {
-        write_diag(L"COPY_FAIL", 1, mode, g_wallState, L"", cover, 0);
+        write_diag(copied ? L"NOT_A_COVER" : L"COPY_FAIL", 1, mode, g_wallState, L"", cover, 0);
       }
       g_jobFailed = appliedOk ? 0 : 1;
       g_jobInFlight = 0;
@@ -992,43 +1089,63 @@ static DWORD __stdcall wall_thread_fn(void* param) {
   }
 
   if (gdiOk) GdiplusShutdown(gdiToken);
+
+  EnterCriticalSection(&g_cs);
+  w->finished = 1;
+  int alone = w->alone;
+  LeaveCriticalSection(&g_cs);
+  if (alone) {
+    restore_after_music();
+    HeapFree(GetProcessHeap(), 0, w);
+  }
+  FreeLibraryAndExitThread(self, 0);
   return 0;
 }
 
 static void start_worker(void) {
-  if (g_thread) return;
-  g_stop = 0;
-  g_evWork = CreateEventW((void*)0, 0, 0, (LPCWSTR)0);
-  g_thread = CreateThread((void*)0, 0, wall_thread_fn, (void*)0, 0, (DWORD*)0);
+  if (g_worker) return;
+  if (!g_evWork) g_evWork = CreateEventW((void*)0, 0, 0, (LPCWSTR)0);
+  Worker* w = g_evWork ? (Worker*)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(Worker)) : (Worker*)0;
+  if (!w) return;
+  w->previous = g_previous;
+  /* 4 = the module that contains this address. Windows does not unload the DLL before the thread gives this back. */
+  if (GetModuleHandleExW(4u, (LPCWSTR)(void*)wall_thread_fn, &w->self)) {
+    g_thread = CreateThread((void*)0, 0, wall_thread_fn, w, 0, (DWORD*)0);
+    if (g_thread) {
+      g_worker = w;
+      g_previous = (HANDLE)0;
+      return;
+    }
+    FreeLibrary(w->self);
+  }
+  HeapFree(GetProcessHeap(), 0, w);
 }
 
 static void stop_worker_and_restore(void) {
-  if (g_thread) {
-    g_stop = 1;
-    if (g_evWork) SetEvent(g_evWork);
-    WaitForSingleObject(g_thread, 2500);
+  Worker* w = g_worker;
+  if (!w) return;
+  EnterCriticalSection(&g_cs);
+  if (g_jobType != JOB_NONE) { /* nobody is going to do it */
+    g_jobType = JOB_NONE;
+    g_jobInFlight = 0;
+  }
+  LeaveCriticalSection(&g_cs);
+  w->stop = 1;
+  SetEvent(g_evWork);
+  WaitForSingleObject(g_thread, 2500);
+  EnterCriticalSection(&g_cs);
+  int finished = w->finished;
+  w->alone = !finished;
+  LeaveCriticalSection(&g_cs);
+  if (finished) {
     CloseHandle(g_thread);
-    g_thread = (HANDLE)0;
+    HeapFree(GetProcessHeap(), 0, w);
+    restore_after_music();
+  } else {
+    g_previous = g_thread;
   }
-  if (g_evWork) {
-    CloseHandle(g_evWork);
-    g_evWork = (HANDLE)0;
-  }
-  if (g_wallState == WALL_MUSIC) {
-    WCHAR fallback[PATH_CAP];
-    fallback[0] = 0;
-    if (g_lastMoviePath[0] && file_exists(g_lastMoviePath)) {
-      wcs_copy(fallback, PATH_CAP, g_lastMoviePath);
-    } else if (g_movieFolder[0]) {
-      pick_random_movie_wallpaper(g_movieFolder, fallback, PATH_CAP);
-    }
-    if (fallback[0]) {
-      apply_folder_picture(fallback, g_movieFolder);
-    } else {
-      restore_user_wallpaper(g_movieFolder);
-    }
-    g_wallState = WALL_MOVIE;
-  }
+  g_thread = (HANDLE)0;
+  g_worker = 0;
 }
 
 static void resolve_rm_api(void) {
@@ -1067,11 +1184,14 @@ typedef struct {
 } WallMeasure;
 
 BOOL __stdcall DllMain(HMODULE hInst, DWORD reason, LPVOID reserved) {
-  (void)hInst; (void)reserved;
+  (void)hInst;
   if (reason == 1 && !g_csInit) {
     InitializeCriticalSection(&g_cs);
     g_csInit = 1;
-  } else if (reason == 0 && g_csInit) {
+  } else if (reason == 0 && !reserved && g_csInit) {
+    /* Unloaded, so the threads have ended: each of them keeps the DLL until then */
+    if (g_previous) CloseHandle(g_previous);
+    if (g_evWork) CloseHandle(g_evWork);
     DeleteCriticalSection(&g_cs);
     g_csInit = 0;
   }
@@ -1110,6 +1230,7 @@ __declspec(dllexport) void Reload(void* data, void* rm, double* maxValue) {
 
   s = pRmReadString(rm, L"CoverPath", L"", 1);
   normalize_cover_path(m->coverPath, PATH_CAP, s ? s : L"");
+  if (!is_cover_path(m->coverPath)) m->coverPath[0] = 0;
 
   s = pRmReadString(rm, L"Title", L"", 1);
   wcs_copy(m->title, 160, s ? s : L"");
@@ -1185,7 +1306,7 @@ __declspec(dllexport) double Update(void* data) {
   /* Playing track (state == 1 ONLY) with a valid cover file -> show album / video wallpaper */
   if (activeAllowed && m->state == 1 && m->title[0] != 0 && m->coverPath[0] != 0) {
     WIN32_FILE_ATTRIBUTE_DATA fad;
-    if (GetFileAttributesExW(m->coverPath, 0, &fad) && (fad.dwFileAttributes & 0x10u) == 0 && fad.nFileSizeLow > 64) {
+    if (GetFileAttributesExW(m->coverPath, 0, &fad) && is_cover_size(&fad)) {
       m->pauseSince = 0;
       int fileChanged = (m->mode != m->lastMode) ||
                         !wcs_eq(m->coverPath, m->lastCover) ||
@@ -1298,7 +1419,7 @@ __declspec(dllexport) int __stdcall RenderWallpaperPreview(LPCWSTR srcPath, LPCW
   GdiplusStartupInput gsi;
   zero_mem(&gsi, sizeof(gsi));
   gsi.GdiplusVersion = 1;
-  if (GdiplusStartup(&token, &gsi, (void*)0) != 0) return 0;
+  if (!is_cover_file(srcPath) || GdiplusStartup(&token, &gsi, (void*)0) != 0) return 0;
   int ok = render_wallpaper_gdi(srcPath, dstPath, mode);
   GdiplusShutdown(token);
   return ok;

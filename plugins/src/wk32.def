@@ -1,6 +1,9 @@
 LIBRARY kernel32.dll
 EXPORTS
 GetModuleHandleW
+GetModuleHandleExW
+FreeLibrary
+FreeLibraryAndExitThread
 GetProcAddress
 GetProcessHeap
 HeapAlloc

@@ -34,3 +34,8 @@ GlobalUnlock
 OpenProcess
 QueryFullProcessImageNameW
 GetModuleHandleExW
+ReadFile
+GetFileType
+ExpandEnvironmentStringsW
+GetCurrentProcess
+GetCurrentProcessId

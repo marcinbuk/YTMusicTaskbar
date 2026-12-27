@@ -9,6 +9,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { checkAnswer, checkRequest, ensureSecret, isFromBrowser, isLocalHost, isOurExtension, pearToken, signRequest } from "./ytm_auth.mjs";
+import { downloadImage, isPicture } from "./ytm_images.mjs";
 
 const PEAR_HOST = "127.0.0.1";
 const PEAR_PORT = parseInt(process.env.PEAR_PORT || "26538", 10);
@@ -28,7 +30,20 @@ function logLine(msg) {
   } catch {}
 }
 
+// For things that repeat every few seconds until someone fixes them
+const loggedAt = new Map();
+function logSometimes(what, msg) {
+  const now = Date.now();
+  if (now - (loggedAt.get(what) ?? -Infinity) < 15 * 60 * 1000) return;
+  loggedAt.set(what, now);
+  logLine(msg);
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Programs of Windows are started by their full paths. For a bare name, Windows also looks in the current folder.
+const SYSTEM32 = path.join(process.env.SystemRoot || "C:\\Windows", "System32");
+const POWERSHELL = path.join(SYSTEM32, "WindowsPowerShell", "v1.0", "powershell.exe");
 
 // Starts a hidden Windows PowerShell for a helper script. Never pass detached: true here: it takes the console away,
 // and without one powershell.exe quits at once with code 0, so the helper does nothing and nobody notices.
@@ -36,7 +51,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function startPowerShell(what, args, onExit) {
   const failed = (why) => logLine(`${what}: PowerShell ${why}`);
   try {
-    const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", ...args], { stdio: "ignore", windowsHide: true });
+    const child = spawn(POWERSHELL, ["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", ...args], { stdio: "ignore", windowsHide: true });
     child.on("error", (err) => failed(`did not start (${err?.message || err})`));
     child.on("exit", (code) => { if (!onExit?.(code) && code) failed(`ended with code ${code}`); });
     child.unref();
@@ -47,7 +62,7 @@ function startPowerShell(what, args, onExit) {
 let extras = null; // ytm_extras.mjs (section 14): search, recently played, playlists, auto-resume, quieter games, sleep timer
 
 // --- 1. Single-instance lock (also a tiny local control endpoint for the widget: /status, /kodi/pip) ---
-const lockSrv = http.createServer((req, res) => {
+const lockSrv = http.createServer({ headersTimeout: 5000, requestTimeout: 10000 }, (req, res) => {
   handleCtlRequest(req, res).catch(() => {
     try { res.writeHead(500); res.end(); } catch {}
   });
@@ -74,17 +89,27 @@ await new Promise((resolve) => {
 });
 
 logLine(`bridge started (pid ${process.pid})`);
+if (!ensureSecret()) logLine("WARN .bridge_token cannot be read or created: the widget will not accept this bridge");
 
 // --- 2. Minimal RFC 6455 WebSocket client (Title-Case Sec-WebSocket-Key for libwnp cws.c) ---
+const WS_MAX_HEAD = 16 * 1024;
+const WS_MAX_FRAME = 16 * 1024 * 1024;
+const wsAccept = (key) => crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+
 class RawWS {
-  constructor(host, port, path = "/") {
+  // headers: more lines for the request. trust(answerHeaders, key): false when another program than ours has answered.
+  constructor(host, port, path = "/", { headers = {}, trust = null } = {}) {
     this.host = host;
     this.port = port;
     this.path = path;
+    this.headers = headers;
+    this.trust = trust;
+    this.key = crypto.randomBytes(16).toString("base64");
     this.sock = null;
     this.open = false;
     this.upgraded = false;
     this.closed = false;
+    this.closeCode = 0;
     this.buf = Buffer.alloc(0);
     this.onopen = null;
     this.onmessage = null;
@@ -93,7 +118,6 @@ class RawWS {
   }
 
   _connect() {
-    const key = crypto.randomBytes(16).toString("base64");
     const s = net.connect({ host: this.host, port: this.port });
     this.sock = s;
     s.setNoDelay(true);
@@ -103,7 +127,8 @@ class RawWS {
         `Host: ${this.host}:${this.port}\r\n` +
         `Upgrade: websocket\r\n` +
         `Connection: Upgrade\r\n` +
-        `Sec-WebSocket-Key: ${key}\r\n` +
+        `Sec-WebSocket-Key: ${this.key}\r\n` +
+        Object.entries(this.headers).map(([name, value]) => `${name}: ${value}\r\n`).join("") +
         `Sec-WebSocket-Version: 13\r\n\r\n`;
       s.write(req);
     });
@@ -112,23 +137,37 @@ class RawWS {
     s.on("close", () => this._handleClose());
   }
 
+  drop() {
+    try { this.sock?.destroy(); } catch {}
+    this._handleClose();
+  }
+
+  _isUpgrade(head) {
+    const [status, ...lines] = head.split("\r\n");
+    const answer = {};
+    for (const line of lines) {
+      const colon = line.indexOf(":");
+      if (colon > 0) answer[line.slice(0, colon).trim().toLowerCase()] = line.slice(colon + 1).trim();
+    }
+    return /^HTTP\/1\.1 101\b/.test(status) && answer["sec-websocket-accept"] === wsAccept(this.key) && (!this.trust || this.trust(answer, this.key));
+  }
+
   _onData(chunk) {
+    if (this.closed) return;
     this.buf = Buffer.concat([this.buf, chunk]);
     if (!this.upgraded) {
       const idx = this.buf.indexOf("\r\n\r\n");
-      if (idx < 0) return;
-      const head = this.buf.subarray(0, idx).toString("utf8");
-      this.buf = this.buf.subarray(idx + 4);
-      if (!head.includes("101")) {
-        try { this.sock?.destroy(); } catch {}
-        this._handleClose();
+      if (idx < 0 ? this.buf.length > WS_MAX_HEAD : idx > WS_MAX_HEAD || !this._isUpgrade(this.buf.subarray(0, idx).toString("latin1"))) {
+        this.drop();
         return;
       }
+      if (idx < 0) return;
+      this.buf = this.buf.subarray(idx + 4);
       this.upgraded = true;
       this.open = true;
       if (this.onopen) this.onopen();
     }
-    while (this.buf.length >= 2) {
+    while (this.buf.length >= 2 && !this.closed) {
       const b0 = this.buf[0];
       const b1 = this.buf[1];
       const opcode = b0 & 0x0f;
@@ -144,6 +183,10 @@ class RawWS {
         plen = Number(this.buf.readBigUInt64BE(2));
         off = 10;
       }
+      if (plen > (opcode >= 8 ? 125 : WS_MAX_FRAME)) {
+        this.drop();
+        return;
+      }
       if (masked) off += 4;
       if (this.buf.length < off + plen) return;
       const payload = Buffer.from(this.buf.subarray(off, off + plen));
@@ -153,8 +196,8 @@ class RawWS {
       }
       this.buf = this.buf.subarray(off + plen);
       if (opcode === 8) {
-        try { this.sock?.destroy(); } catch {}
-        this._handleClose();
+        this.closeCode = payload.length >= 2 ? payload.readUInt16BE(0) : 0;
+        this.drop();
         return;
       } else if (opcode === 9) {
         this._sendFrame(0x0a, payload);
@@ -258,28 +301,9 @@ function toJpegUrl(rawUrl, size = 544) {
   return u;
 }
 
-function isJpegOrPng(buf) {
-  if (!buf || buf.length < 16) return false;
-  if (buf[0] === 0xff && buf[1] === 0xd8) return true;
-  if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return true;
-  return false;
-}
-
 async function fetchImgBytes(url) {
-  if (!url) return null;
-  const ac = new AbortController();
-  const tm = setTimeout(() => ac.abort(), 5000);
-  try {
-    const res = await fetch(url, { signal: ac.signal });
-    if (!res.ok) return null;
-    const ab = await res.arrayBuffer();
-    const buf = Buffer.from(ab);
-    return isJpegOrPng(buf) ? buf : null;
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(tm);
-  }
+  const buf = url ? await downloadImage(url) : null;
+  return isPicture(buf) ? buf : null;
 }
 
 // --- 3b. Unified version, Pear API health / stale-data tracking & bounded backoff retries ---
@@ -388,6 +412,8 @@ async function pearFetch(path, method = "GET", body = null, timeoutMs = 4500) {
   const t0 = Date.now();
   try {
     const opts = { method, signal: ac.signal, headers: {} };
+    const token = pearToken();
+    if (token) opts.headers.Authorization = `Bearer ${token}`;
     if (body !== null) {
       opts.headers["Content-Type"] = "application/json";
       opts.body = JSON.stringify(body);
@@ -531,6 +557,28 @@ function formatWnpPlayer() {
 }
 
 // --- 5. WebNowPlaying (8974) connection ---
+// It is someone else's plugin and cannot prove who it is. Ours runs in the same Rainmeter and can look: is that Rainmeter really
+// the other end of our connection to port 8974 (`localPort` is our end of it)? Nothing is sent before.
+function wnpIsRainmeter(localPort) {
+  return new Promise((resolve) => {
+    const target = `/wnp?port=${localPort}`;
+    const signature = signRequest("queue", "GET", target);
+    const req = http.get({ host: "127.0.0.1", port: QUEUE_PORT, path: target, agent: false, timeout: 3000, headers: { "X-YTM-Auth": signature } }, (res) => {
+      let text = "";
+      res.setEncoding("latin1");
+      res.on("data", (part) => {
+        text += part;
+        if (text.length > 1024) req.destroy();
+      });
+      res.on("end", () => resolve(checkAnswer("wnp", `OK\n${signature.split(":")[1]}`, text.trim())));
+      res.on("error", () => resolve(false));
+    });
+    req.on("timeout", () => req.destroy());
+    req.on("error", () => resolve(false));
+    req.on("close", () => resolve(false));
+  });
+}
+
 let wnpWs = null;
 let wnpReady = false;
 let wnpRetryTimer = null;
@@ -565,13 +613,28 @@ function connectWnp() {
   state.lastUploadedCover = "";
   kodi.addedToWnp = false;
   kodi.lastUploadedCover = "";
+  let greeted = false;
+  let trusted = false;
+  const startWhenReady = () => {
+    if (!greeted || !trusted || wnpReady || wnpWs !== ws) return;
+    wnpReady = true;
+    pushWnpState(true);
+    kodiPush();
+  };
 
+  ws.onopen = async () => {
+    trusted = await wnpIsRainmeter(ws.sock.localPort);
+    if (!trusted && !ws.closed) {
+      logSometimes("wnp", `port ${WNP_PORT} does not belong to Rainmeter with the widget's current plugin - nothing is sent there`);
+      ws.drop();
+    }
+    startWhenReady();
+  };
   ws.onmessage = (msg) => {
     if (typeof msg !== "string") return;
-    if (!wnpReady && msg.startsWith("ADAPTER_VERSION ")) {
-      wnpReady = true;
-      pushWnpState(true);
-      kodiPush();
+    if (!greeted && msg.startsWith("ADAPTER_VERSION ")) {
+      greeted = true;
+      startWhenReady();
       return;
     }
     if (wnpReady) handleWnpEvent(msg);
@@ -781,6 +844,8 @@ let plLastItems = [];
 let plInFlight = false;
 let plLastFetchMs = 0;
 const qImgCache = new Map();
+const Q_IMG_CACHE_MAX = 48 * 1024 * 1024;
+let qImgCacheBytes = 0;
 const qSent = new Set();
 const qJobQueue = [];
 let qWorkers = 0;
@@ -799,7 +864,14 @@ function disconnectQueue() {
 
 function connectQueue() {
   if (!state.pearAlive || qWs) return;
-  const ws = new RawWS("127.0.0.1", QUEUE_PORT, "/");
+  const ws = new RawWS("127.0.0.1", QUEUE_PORT, "/", {
+    headers: { "X-YTM-Auth": signRequest("queue", "GET", "/") },
+    trust: (answer, key) => {
+      const ours = checkAnswer("queue-server", key, answer["x-ytm-auth"]);
+      if (!ours) logSometimes("queue", `port ${QUEUE_PORT} is not the widget's current plugin - nothing is sent there`);
+      return ours;
+    },
+  });
   qWs = ws;
   ws.onopen = () => {
     qSent.clear();
@@ -1022,6 +1094,17 @@ function packQueueCover(hash8, imgBuf) {
   return pkt;
 }
 
+function rememberCover(h, pkt) {
+  qImgCacheBytes += pkt.length - (qImgCache.get(h)?.length || 0);
+  qImgCache.delete(h);
+  qImgCache.set(h, pkt);
+  for (const [oldest, old] of qImgCache) {
+    if (qImgCache.size <= 450 && qImgCacheBytes <= Q_IMG_CACHE_MAX) break;
+    qImgCache.delete(oldest);
+    qImgCacheBytes -= old.length;
+  }
+}
+
 function pumpCovers() {
   while (qWorkers < 6 && qJobQueue.length > 0 && qWs && qWs.open) {
     const { h, u } = qJobQueue.shift();
@@ -1038,11 +1121,7 @@ function pumpCovers() {
         const img = await fetchImgBytes(u);
         if (img) {
           const pkt = packQueueCover(h, img);
-          if (qImgCache.size >= 450) {
-            const first = qImgCache.keys().next().value;
-            qImgCache.delete(first);
-          }
-          qImgCache.set(h, pkt);
+          rememberCover(h, pkt);
           if (qWs && qWs.open) qWs.sendBinary(pkt);
         }
       } catch {
@@ -1586,7 +1665,7 @@ function detectPearInstanceKey() {
   if (process.env.PEAR_INSTANCE_KEY) return String(process.env.PEAR_INSTANCE_KEY);
   let pearPid = "";
   try {
-    const out = spawnSync("netstat", ["-ano", "-p", "tcp"], { encoding: "utf8", windowsHide: true, timeout: 4000 }).stdout || "";
+    const out = spawnSync(path.join(SYSTEM32, "netstat.exe"), ["-ano", "-p", "tcp"], { encoding: "utf8", windowsHide: true, timeout: 4000 }).stdout || "";
     const re = new RegExp(`^\\s*TCP\\s+\\S+:${PEAR_PORT}\\s+0\\.0\\.0\\.0:0\\s+\\S+\\s+(\\d+)`, "im");
     const m = out.match(re);
     if (m) pearPid = m[1];
@@ -2182,16 +2261,20 @@ function onPearDown() {
 
 function connectPearWs() {
   if (pearWs) return;
-  const ws = new RawWS(PEAR_HOST, PEAR_PORT, "/api/v1/ws");
+  const token = pearToken();
+  const ws = new RawWS(PEAR_HOST, PEAR_PORT, token ? `/api/v1/ws?token=${token}` : "/api/v1/ws");
   pearWs = ws;
-  ws.onopen = () => {
-    onPearUp();
-  };
+  let accepted = false;
   ws.onmessage = (raw) => {
     if (typeof raw !== "string") return;
     let m;
     try { m = JSON.parse(raw); } catch { return; }
-    switch (m.type) {
+    // The app greets with what is playing. A connection without a valid token it opens as well, but only to close it again.
+    if (!accepted) {
+      accepted = true;
+      onPearUp();
+    }
+    switch (m?.type) {
       case "PLAYER_INFO": {
         if (typeof m.volume === "number") state.volume = m.volume;
         if (typeof m.muted === "boolean") state.muted = m.muted;
@@ -2272,6 +2355,7 @@ function connectPearWs() {
   ws.onclose = () => {
     if (pearWs === ws) {
       pearWs = null;
+      if (ws.closeCode === 1008) logSometimes("pear", "YouTube Music refused this bridge - close it and run ReapplyPearPatches.cmd");
       onPearDown();
       setTimeout(connectPearWs, 2000);
     }
@@ -2280,24 +2364,22 @@ function connectPearWs() {
 
 
 // --- 8. Local control endpoint (127.0.0.1 only): /status for diagnostics, /kodi/pip for the widget's PiP button ---
-// The browser extension's popup asks which widget version runs here. Only extension pages get an answer,
-// so websites cannot use it to tell that the widget is installed.
+// The popup of our browser extension asks which widget version runs here. Nobody else gets an answer,
+// so neither websites nor other extensions can use it to tell that the widget is installed.
 lockSrv.on("upgrade", (req, socket) => {
   socket.on("error", () => {});
+  socket.setTimeout(5000, () => socket.destroy());
   try {
-    const url = new URL(req.url || "/", "http://127.0.0.1");
-    const origin = String(req.headers.origin || "");
     const key = String(req.headers["sec-websocket-key"] || "");
-    if (url.pathname !== "/ext" || !key || !/^(chrome-extension|moz-extension|extension):\/\//i.test(origin)) {
+    if (req.url !== "/ext" || !key || !isLocalHost(req, LOCK_PORT) || !isOurExtension(req.headers.origin)) {
       socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
       return;
     }
-    const accept = crypto.createHash("sha1").update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
     socket.write(
       "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n" +
-      `Sec-WebSocket-Accept: ${accept}\r\n\r\n`
+      `Sec-WebSocket-Accept: ${wsAccept(key)}\r\n\r\n`
     );
-    const body = Buffer.from(JSON.stringify({ app: "YTMusicTaskbar", version: readAppVersion(), youtubeMusic: Boolean(state.pearAlive) }), "utf8");
+    const body = Buffer.from(JSON.stringify({ app: "YTMusicTaskbar", version: APP_VERSION, youtubeMusic: Boolean(state.pearAlive) }), "utf8");
     const head = body.length < 126
       ? Buffer.from([0x81, body.length])
       : Buffer.from([0x81, 126, (body.length >> 8) & 0xff, body.length & 0xff]);
@@ -2308,32 +2390,39 @@ lockSrv.on("upgrade", (req, socket) => {
   }
 });
 
+// Every request has to be signed by a program that can read this user's secret (ytm_auth.mjs); browsers are refused before that.
+const CTL_READS = new Set(["/status", "/kodi/rpc"]); // the others do something, so they are POST
+
 async function handleCtlRequest(req, res) {
-  const url = new URL(req.url || "/", "http://127.0.0.1");
   const send = (code, body, type = "text/plain; charset=utf-8") => {
     res.writeHead(code, { "Content-Type": type, "Cache-Control": "no-store" });
     res.end(body);
   };
+  req.resume();
+  if (!isLocalHost(req, LOCK_PORT) || isFromBrowser(req) || !checkRequest("ctl", req.method, req.url, req.headers["x-ytm-auth"])) {
+    send(403, "forbidden");
+    return;
+  }
+  const url = new URL(req.url, "http://127.0.0.1");
+  if (req.method !== (CTL_READS.has(url.pathname) ? "GET" : "POST")) {
+    send(405, "method not allowed");
+    return;
+  }
   if (url.pathname === "/status") {
     send(200, JSON.stringify(bridgeStatus(), null, 2), "application/json; charset=utf-8");
     return;
   }
   if (url.pathname === "/cmd") {
     // From the widget while YouTube Music is closed (the queue channel is down then): sleep timer, refresh after a source switch.
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
+    // From YTMHotkeys.exe: Page Up and Page Down in games that run as administrator. From Setup: the window to sign in.
     const c = url.searchParams.get("c") || "";
-    const known = /^(SLEEP (\d{1,3}|END|OFF)|WNPPOKE)$/i.test(c) && extras?.onDirectCmd(c);
+    let known = c === "NEXT" || c === "PREV" || c === "SHOWWIN";
+    if (known) handleDirectCmd(c).catch(() => {});
+    else known = /^(SLEEP (\d{1,3}|END|OFF)|WNPPOKE)$/i.test(c) && extras?.onDirectCmd(c);
     send(known ? 200 : 400, known ? "OK" : "unknown command");
     return;
   }
   if (url.pathname === "/queue/save") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     const title = String(url.searchParams.get("title") || "").trim();
     const fromCur = url.searchParams.get("fromCur") === "1";
     if (!title) {
@@ -2345,11 +2434,7 @@ async function handleCtlRequest(req, res) {
     return;
   }
   if (url.pathname === "/kodi/rpc") {
-    // Read-only Kodi queries for diagnostics (same-origin pages only: the custom header blocks other sites).
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
+    // Read-only Kodi queries for diagnostics
     const method = url.searchParams.get("method") || "";
     if (!KODI_RPC_READONLY.has(method)) {
       send(400, "method not allowed");
@@ -2366,19 +2451,11 @@ async function handleCtlRequest(req, res) {
     return;
   }
   if (url.pathname === "/wnp/preview") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     send(wnpPreview(url.searchParams) ? 200 : 409, wnpWs && wnpReady ? "OK" : "WebNowPlaying not connected");
     return;
   }
   if (url.pathname === "/kodi/related/opened" || url.pathname === "/kodi/related/open" ||
       url.pathname === "/kodi/related/tab" || url.pathname === "/kodi/related/scroll") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     if (url.pathname === "/kodi/related/opened") {
       kodiRel.popupOpenedAt = Date.now();
       if (kodiRel.status === "error" && Date.now() - kodiRel.errorAt > 20000) {
@@ -2418,10 +2495,6 @@ async function handleCtlRequest(req, res) {
     return;
   }
   if (url.pathname === "/kodi/next") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     if (cmdDebounced("KODINEXT", 1500)) {
       send(200, "debounced");
       return;
@@ -2441,10 +2514,6 @@ async function handleCtlRequest(req, res) {
     return;
   }
   if (url.pathname === "/kodi/audio/cycle" || url.pathname === "/kodi/subs/cycle") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     const isAudio = url.pathname === "/kodi/audio/cycle";
     if (cmdDebounced(isAudio ? "KODIAUDIO" : "KODISUBS", 300)) {
       send(200, JSON.stringify({ ok: true, debounced: true }), "application/json; charset=utf-8");
@@ -2459,10 +2528,6 @@ async function handleCtlRequest(req, res) {
     return;
   }
   if (url.pathname === "/kodi/search/prompt") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     if (!cmdDebounced("KODISEARCHPROMPT", 700)) {
       kodiLaunchSearchPrompt();
     }
@@ -2470,10 +2535,6 @@ async function handleCtlRequest(req, res) {
     return;
   }
   if (url.pathname === "/kodi/search") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     const q = String(url.searchParams.get("q") || "").trim();
     if (!q) {
       send(400, "missing query");
@@ -2490,10 +2551,6 @@ async function handleCtlRequest(req, res) {
     return;
   }
   if (url.pathname === "/kodi/pip") {
-    if (req.headers["x-ytm-bridge"] !== "1") {
-      send(403, "forbidden");
-      return;
-    }
     if (cmdDebounced("KODIPIP", 1200)) {
       send(200, "debounced");
       return;
@@ -2557,8 +2614,7 @@ const KODI_RPC_READONLY = new Set([
   "JSONRPC.Version", "JSONRPC.Introspect", "Application.GetProperties", "Player.GetActivePlayers", "Player.GetItem", "Player.GetProperties",
   "Playlist.GetPlaylists", "Playlist.GetItems", "VideoLibrary.GetMovies", "VideoLibrary.GetMovieDetails", "VideoLibrary.GetTVShows",
   "VideoLibrary.GetTVShowDetails", "VideoLibrary.GetSeasons", "VideoLibrary.GetEpisodes", "VideoLibrary.GetEpisodeDetails",
-  "Files.GetDirectory", "Files.GetFileDetails", "Addons.GetAddons", "Addons.GetAddonDetails", "XBMC.GetInfoLabels",
-  "XBMC.GetInfoBooleans", "Settings.GetSettingValue", "GUI.GetProperties",
+  "Addons.GetAddons", "Addons.GetAddonDetails", "XBMC.GetInfoLabels", "XBMC.GetInfoBooleans", "GUI.GetProperties",
 ]);
 
 // --- 11. Widget skin changed on disk: refresh it in Rainmeter so updates apply without clicking ---
@@ -2574,7 +2630,7 @@ function findSkinDir() {
     () => usual,
     () => { // Rainmeter has never run, so it has no settings yet: ask Windows
       const cmd = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('MyDocuments')";
-      const r = spawnSync("powershell.exe", ["-NoProfile", "-Command", cmd], { windowsHide: true, timeout: 15000, encoding: "utf8" });
+      const r = spawnSync(POWERSHELL, ["-NoProfile", "-Command", cmd], { windowsHide: true, timeout: 15000, encoding: "utf8" });
       return path.join(r.stdout.trim(), "Rainmeter", "Skins");
     },
   ];
@@ -2651,6 +2707,21 @@ fs.watchFile(SELF_FILE, { interval: 3000, persistent: false }, (cur) => {
   selfMtimeMs = cur.mtimeMs;
   setTimeout(restartSelf, 1500);
 });
+for (const name of ["ytm_auth.mjs", "ytm_images.mjs"]) watchPart(path.join(path.dirname(SELF_FILE), name));
+
+function watchPart(file) {
+  let mtimeMs = 0;
+  try { mtimeMs = fs.statSync(file).mtimeMs; } catch {}
+  fs.watchFile(file, { interval: 3000, persistent: false }, (cur) => {
+    if (selfRestarting || !cur || !cur.mtimeMs || cur.mtimeMs === mtimeMs) return;
+    mtimeMs = cur.mtimeMs;
+    setTimeout(() => {
+      const chk = spawnSync(process.execPath, ["--check", file], { windowsHide: true, timeout: 20000, encoding: "utf8" });
+      if (chk.status === 0) restartSelf();
+      else logLine(`${path.basename(file)} changed but does not parse - keeping the running copy`);
+    }, 1500);
+  });
+}
 
 function restartSelf() {
   if (selfRestarting) return;
@@ -3467,7 +3538,7 @@ function kodiClearPlayer(why) {
   kodiRelOnItem();
 }
 
-// --- Cover art: Kodi's own thumbnail cache first, then the original file or web address ---
+// --- Cover art: Kodi's own thumbnail cache first, then the web address ---
 async function kodiLoadImage(raw) {
   const s = String(raw || "");
   if (!s) return null;
@@ -3491,22 +3562,16 @@ async function kodiLoadImage(raw) {
     const h = kodiCrc(h0);
     for (const ext of ["jpg", "png"]) {
       try {
-        const b = await fs.promises.readFile(path.join(KODI_THUMBS, h[0], `${h}.${ext}`));
-        if (isJpegOrPng(b)) return b;
+        const file = path.join(KODI_THUMBS, h[0], `${h}.${ext}`);
+        if ((await fs.promises.stat(file)).size > 20 * 1024 * 1024) continue;
+        const b = await fs.promises.readFile(file);
+        if (isPicture(b)) return b;
       } catch {}
     }
   }
-  if (/^https?:\/\//i.test(direct)) return fetchImgBytes(direct);
-  if (/^[a-zA-Z]:[\\/]/.test(direct) || direct.startsWith("\\\\")) {
-    try {
-      const st = await fs.promises.stat(direct);
-      if (st.size > 0 && st.size < 20 * 1024 * 1024) {
-        const b = await fs.promises.readFile(direct);
-        if (isJpegOrPng(b)) return b;
-      }
-    } catch {}
-  }
-  return null;
+  // Never a file from anywhere else: the address comes from add-ons and web services, and opening \\server\picture.jpg
+  // would make Windows sign in to that server. Kodi has its own copy of every picture it shows, also of local ones.
+  return /^https?:\/\//i.test(direct) ? fetchImgBytes(direct) : null;
 }
 
 async function kodiResolveCover(item) {
@@ -3777,7 +3842,9 @@ const ELEMENTUM_PORT = parseInt(process.env.ELEMENTUM_PORT || "65220", 10);
 const KODI_EXE = process.env.KODI_EXE || path.join(process.env.ProgramFiles || "C:\\Program Files", "Kodi", "kodi.exe");
 const KODI_HISTORY_FILE = process.env.KODI_HISTORY_FILE || path.join(path.dirname(SELF_FILE), "ytm_kodi_history.json");
 const KODI_DB_DIR = process.env.KODI_DB_DIR || path.join(process.env.APPDATA || "", "Kodi", "userdata", "Database");
-const KODI_PIP_NEXT_FILE = process.env.KODI_PIP_NEXT_FILE || path.join(os.tmpdir(), "ytm_kodi_pip_next.txt");
+// Read by the PiP add-on in Kodi (resources/lib/bridge.py)
+const KODI_PIP_NEXT_FILE = path.join(process.env.APPDATA || os.homedir(), "Rainmeter", "ytm_kodi_pip_next.txt");
+const KODI_PIP_STATUS_FILE = path.join(process.env.APPDATA || os.homedir(), "Rainmeter", "ytm_kodi_pip_status.txt");
 const TMDB_API_KEY_ENV = String(process.env.TMDB_API_KEY || "").trim();
 const TMDB_API_BASE = (process.env.TMDB_API_BASE || "https://api.themoviedb.org/3").replace(/\/+$/, "");
 const KODI_REL_VISIBLE = 7;
@@ -4915,12 +4982,11 @@ async function kodiRelFetch(seq) {
   }
 }
 
-const KODI_PIP_STATUS_FILE = path.join(os.tmpdir(), "ytm_kodi_pip_status.txt");
 
 function kodiWritePipStatus(title, sub) {
   try {
     const deadline = Math.floor((kodi.switchingUntil || (Date.now() + 150000)) / 1000);
-    fs.writeFileSync(KODI_PIP_STATUS_FILE, `${String(title || "").trim()}\n${String(sub || "").trim()}\n${deadline}\n`, "utf8");
+    fs.writeFileSync(KODI_PIP_STATUS_FILE, `${cleanField(title)}\n${cleanField(sub)}\n${deadline}\n`, "utf8");
   } catch {}
 }
 
@@ -5135,7 +5201,7 @@ function kodiParseTitleFromElUrl(rawUrl, kind) {
   let tail = parts[parts.length - 1] || "";
   if (/^(play|links|forceplay|forcelinks)$/i.test(tail)) return { title: "", year: 0 };
   try { tail = decodeURIComponent(tail); } catch {}
-  tail = tail.replace(/[+]+/g, " ").trim();
+  tail = tail.replace(/[+\r\n\t]+/g, " ").trim();
   if (kind === "episode") {
     const cleaned = tail.replace(/\s+S\d{1,2}E\d{1,3}.*$/i, "").trim();
     return { title: cleaned || tail, year: 0 };
@@ -5993,17 +6059,7 @@ try {
 } catch (err) {
   logLine(`extras not loaded: ${err?.message || err}`);
 }
-let extrasMtimeMs = 0;
-try { extrasMtimeMs = fs.statSync(EXTRAS_FILE).mtimeMs; } catch {}
-fs.watchFile(EXTRAS_FILE, { interval: 3000, persistent: false }, (cur) => {
-  if (selfRestarting || !cur || !cur.mtimeMs || cur.mtimeMs === extrasMtimeMs) return;
-  extrasMtimeMs = cur.mtimeMs;
-  setTimeout(() => {
-    const chk = spawnSync(process.execPath, ["--check", EXTRAS_FILE], { windowsHide: true, timeout: 20000, encoding: "utf8" });
-    if (chk.status === 0) restartSelf();
-    else logLine("ytm_extras.mjs changed but does not parse - keeping the running copy");
-  }, 1500);
-});
+watchPart(EXTRAS_FILE);
 
 // --- 15. Background Auto-Update check (opt-out via AutoUpdate=Off in Settings.inc) ---
 function readAutoUpdateMode() {

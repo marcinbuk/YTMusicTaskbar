@@ -15,10 +15,8 @@ import io
 import json
 import os
 import re
-import tempfile
 import threading
 import time
-import urllib.request
 from collections import deque
 from datetime import datetime, timedelta
 
@@ -26,7 +24,7 @@ import xbmc
 import xbmcgui
 import xbmcvfs
 
-from resources.lib import controls, geometry, keymap
+from resources.lib import bridge, controls, geometry, keymap
 from resources.lib.common import (CORNERS, HOME, HOTKEYS, PROFILE_DIR, PROP_ACTIVE,
                                   PROP_CONTROLS, PROP_HAS_NEXT, PROP_HOTRELOAD,
                                   PROP_LOADING, PROP_LOADING_SUB, PROP_REQUEST,
@@ -44,9 +42,6 @@ PROP_VOLUME = ADDON_ID + '.volume'   # '1' shows the volume bar for a moment
 OLD_FILES = ('overlay-window.json', 'window.json')   # left by versions 3.0.x
 STATE_FILE = 'okienko.json'          # remembered position and size of the PiP window
 REPAIR_FILE = 'naprawa.json'         # Kodi's normal window while PiP is on (crash recovery)
-SWITCH_STATUS_FILE = os.path.join(tempfile.gettempdir(), 'ytm_kodi_pip_status.txt')
-NEXT_FLAG_FILE = os.path.join(tempfile.gettempdir(), 'ytm_kodi_pip_next.txt')
-BRIDGE_NEXT_URL = 'http://127.0.0.1:26539/kodi/next'
 
 SHOW_BUTTONS_FOR = 2.5    # seconds without mouse movement before the buttons fade out
 REVEAL_ON_START = 2.0     # buttons shown briefly when the PiP window opens
@@ -63,8 +58,10 @@ PYTHON_WINDOWS = range(13000, 13100)   # add-on dialogs (ours is one of them)
 S_NO_VIDEO, S_WINDOWS_ONLY, S_SHRINK_FAILED, S_HOTKEY_TAKEN = 30300, 30301, 30302, 30303
 S_STALLED, S_ATTENTION, S_GPU_RESET = 30305, 30306, 30307
 
-# Kodi logs this line at startup and each time Windows resets the graphics driver
-GPU_CREATED = 'DeviceResources::CreateDeviceResources: device is created'
+# Kodi logs this line at startup and each time Windows resets the graphics driver. The names
+# of films and streams are in the log as well, so the whole beginning of the line counts.
+GPU_CREATED = re.compile(r'(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:\.\d+)? T:\d+ +\w+ <[^>]*>: '
+                         r'(?:DX::)?DeviceResources::CreateDeviceResources: device is created')
 GPU_RESET_WITHIN = 15    # seconds
 
 
@@ -81,7 +78,7 @@ def _digits(text):
 def gpu_was_reset(path=None, now=None):
     """True if Kodi had to create its graphics device again just now."""
     path = path or xbmcvfs.translatePath('special://logpath/kodi.log')
-    since = (now or datetime.now()) - timedelta(seconds=GPU_RESET_WITHIN)
+    now = now or datetime.now()
     try:
         with io.open(path, 'rb') as handle:
             handle.seek(0, os.SEEK_END)
@@ -90,8 +87,10 @@ def gpu_was_reset(path=None, now=None):
     except (IOError, OSError):
         return False
     # the timestamps sort as text
-    since = since.strftime('%Y-%m-%d %H:%M:%S')
-    return any(GPU_CREATED in line and line[:19] >= since for line in tail.splitlines())
+    since, until = [t.strftime('%Y-%m-%d %H:%M:%S')
+                    for t in (now - timedelta(seconds=GPU_RESET_WITHIN), now)]
+    created = (GPU_CREATED.match(line) for line in tail.split('\n'))
+    return any(line and since <= line.group(1) <= until for line in created)
 
 
 class _Monitor(xbmc.Monitor):
@@ -204,7 +203,6 @@ class PipController(object):
         self.has_next = False
         self.next_ep_label = ''
         self._last_next_click = 0.0
-        self.bridge_next_url = BRIDGE_NEXT_URL
         self.hotkey_ok = False
         self.memo = self._load(STATE_FILE)
         self.repair = self._load(REPAIR_FILE)
@@ -289,19 +287,6 @@ class PipController(object):
             execute('Action(Mute)')
             self.show_volume()
 
-    def _read_next_flag(self, now):
-        try:
-            st = os.stat(NEXT_FLAG_FILE)
-            if now - st.st_mtime > 7200.0:
-                return (False, '')
-            with io.open(NEXT_FLAG_FILE, 'r', encoding='utf-8') as handle:
-                lines = [line.strip() for line in handle.read().splitlines()]
-            if lines and lines[0] == '1':
-                return (True, lines[1] if len(lines) > 1 else '')
-        except (IOError, OSError):
-            pass
-        return (False, '')
-
     def _sync_has_next(self, now=None):
         t = now if now is not None else time.time()
         has_pl = False
@@ -311,7 +296,7 @@ class PipController(object):
             has_pl = pl.size() > 1 and 0 <= pos < pl.size() - 1
         except Exception:
             has_pl = False
-        flag_has, flag_label = self._read_next_flag(t)
+        flag_has, flag_label = bridge.next_episode(t)
         nxt = bool((has_pl or flag_has) and not self._switching_active(t))
         self.next_ep_label = flag_label
         if nxt != self.has_next:
@@ -339,17 +324,10 @@ class PipController(object):
         threading.Thread(target=self._request_next_episode, daemon=True).start()
 
     def _request_next_episode(self):
-        url = self.bridge_next_url
-        if url:
-            try:
-                req = urllib.request.Request(url, headers={'X-YTM-Bridge': '1'})
-                with urllib.request.urlopen(req, timeout=3.5) as resp:
-                    body = resp.read().decode('utf-8', 'ignore').strip()
-                    if resp.status == 200 and body in ('OK', 'debounced'):
-                        log('next episode triggered from PiP via bridge')
-                        return
-            except Exception as error:
-                log('bridge /kodi/next unavailable, falling back to PlayerControl(Next): %r' % error)
+        if bridge.request_next_episode():
+            log('next episode triggered from PiP via bridge')
+            return
+        log('the bridge has no next episode, falling back to PlayerControl(Next)')
         execute('PlayerControl(Next)')
 
     def change_volume(self, up):
@@ -409,32 +387,18 @@ class PipController(object):
         notify(S_HOTKEY_TAKEN, 6000)
 
     # ---- events and commands --------------------------------------------------------
-    def _read_switch_file(self, now):
-        try:
-            st = os.stat(SWITCH_STATUS_FILE)
-            if now - st.st_mtime > 150.0:
-                return None
-            with io.open(SWITCH_STATUS_FILE, 'r', encoding='utf-8') as handle:
-                lines = [line.strip() for line in handle.read().splitlines()]
-            deadline = float(lines[2]) if len(lines) > 2 and lines[2] else 0.0
-            if deadline > now:
-                return (lines[0] if lines else '', lines[1] if len(lines) > 1 else '', deadline)
-        except (IOError, OSError, ValueError):
-            pass
-        return None
-
     def _switching_active(self, now=None):
         t = now if now is not None else time.time()
         raw = HOME.getProperty(PROP_SWITCHING)
         if raw:
             try:
-                if t < float(raw):
+                if bridge.is_deadline(float(raw), t):
                     return True
             except ValueError:
                 pass
             self._clear_switching()
             return False
-        info = self._read_switch_file(t)
+        info = bridge.loading_status(t)
         if info:
             title, sub, deadline = info
             HOME.setProperty(PROP_SWITCHING, '%d' % int(deadline))
@@ -449,15 +413,12 @@ class PipController(object):
         HOME.clearProperty(PROP_SWITCHING)
         HOME.clearProperty(PROP_LOADING)
         HOME.clearProperty(PROP_LOADING_SUB)
-        try:
-            os.remove(SWITCH_STATUS_FILE)
-        except OSError:
-            pass
+        bridge.forget_loading_status()
         if self.session is not None:
             self.session.switch_stopped = False
 
     def _sync_loading_status(self, now):
-        info = self._read_switch_file(now)
+        info = bridge.loading_status(now)
         if not info:
             return
         title, sub, _deadline = info

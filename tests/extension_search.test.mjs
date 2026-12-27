@@ -3,48 +3,49 @@
 //   node --test tests/extension_search.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { list, player, readExt, startWorker, YT } from "./extension_harness.mjs";
 
-const EXT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "extension", "ytmusic-taskbar-bridge");
-const read = (f) => fs.readFileSync(path.join(EXT, f), "utf8");
 const cut = (src, from, to) => {
   const a = src.indexOf(from);
   const b = src.indexOf(to, a + 1);
   assert.ok(a >= 0 && b > a, `"${from}" to "${to}" is in the file`);
   return src.slice(a, b);
 };
-const sw = read("sw.js");
-const page = read("injected.js");
+const sw = readExt("sw.js");
+const page = readExt("injected.js");
 const json = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
-const tab = (url, frameId = 0) => ({ sender: { url, frameId } });
-function pickPort({ ports, entry = null, site = "", off = [] }) {
-  const code = `${cut(sw, "  const Q_HOSTS = {", "  function qSendSite(")}\nreturn qPickSearchPort();`;
-  const byId = new Map(ports.map((p, i) => [String(i), p]));
-  return new Function("ports", "qPickEntry", "qCurSite", "siteIsOff", code)(byId, () => entry, site, (name) => off.includes(name));
-}
-
-test("a tab that plays nothing still answers a search", () => {
-  const netflix = tab("https://www.netflix.com/browse");
-  const sc = tab("https://soundcloud.com/discover");
-  const tw = tab("https://www.twitch.tv/directory");
-  const embed = tab("https://www.youtube.com/embed/abc", 7);
-  assert.equal(pickPort({ ports: [netflix, embed, sc, tw] }), sc, "any searchable tab when the widget shows none of them");
-  assert.equal(pickPort({ ports: [netflix, sc, tw], site: "Twitch" }), tw, "first the site shown in the widget");
-  assert.equal(pickPort({ ports: [netflix, embed] }), null, "a player embedded in another page cannot search");
-  const playing = tab("https://www.youtube.com/watch?v=1");
-  assert.equal(pickPort({ ports: [sc, playing], entry: { port: playing, site: "YouTube" }, site: "SoundCloud" }), playing, "the playing tab comes first");
-  assert.equal(pickPort({ ports: [sc, tw], site: "SoundCloud", off: ["SoundCloud"] }), tw, "a site that is turned off is not searched");
+test("a tab that plays nothing still answers a search", async (t) => {
+  const w = await startWorker(t);
+  const tabs = {
+    netflix: w.openTab("11", "https://www.netflix.com/browse", 1),
+    embed: w.openTab("12", "https://www.youtube.com/embed/abc", 2, 7),
+  };
+  let seq = 0;
+  const whoIsAsked = () => {
+    w.plugin.say(`SEARCH ${++seq} oasis`);
+    return Object.keys(tabs).filter((name) => tabs[name].asked("search").some((m) => m.seq === seq)).join();
+  };
+  assert.equal(whoIsAsked(), "", "a player embedded in another page cannot search");
+  tabs.sc = w.openTab("13", "https://soundcloud.com/discover", 3);
+  tabs.tw = w.openTab("14", "https://www.twitch.tv/directory", 4);
+  assert.equal(whoIsAsked(), "sc", "any searchable tab when the widget shows none of them");
+  w.tick(16_000);
+  tabs.yt = w.openTab("15", YT, 5);
+  tabs.yt.say(player("YouTube", "Song"));
+  assert.equal(whoIsAsked(), "yt", "the playing tab comes first");
+  await w.turnOff("YouTube");
+  tabs.tw.say(list("Twitch", "channel"));
+  assert.equal(whoIsAsked(), "tw", "first the site shown in the widget");
+  await w.turnOff("YouTube", "Twitch");
+  assert.equal(whoIsAsked(), "sc", "a site that is turned off is not searched");
 });
 
 test("the background script and the page script can search the same sites", () => {
-  const hosts = new Function(`${cut(sw, "  const Q_HOSTS = {", "  function qPortSite(")}\nreturn Q_HOSTS;`)();
-  const inPage = [...cut(page, "async function _wnpSiteSearch(", "async function _wnpSiteSearchPlay(").matchAll(/"([\w.]+)"===h/g)].map((m) => m[1]);
-  assert.deepEqual(Object.keys(hosts).sort(), inPage.sort());
+  const hosts = new Function(`${cut(sw, "  const SITE_HOSTS = {", "  function portSite(")}\nreturn SITE_HOSTS;`)();
   const names = new Function(`${cut(sw, "  const Q_SITES = new Set(", "\n")}\nreturn Q_SITES;`)();
-  for (const name of Object.values(hosts)) assert.ok(names.has(name), `${name} is in Q_SITES`);
+  const inPage = [...cut(page, "async function _wnpSiteSearch(", "async function _wnpSiteSearchPlay(").matchAll(/"([\w.]+)"===h/g)].map((m) => m[1]);
+  assert.deepEqual(Object.keys(hosts).filter((h) => names.has(hosts[h])).sort(), inPage.sort());
 });
 
 test("SoundCloud: 'OAuth undefined' is not a key, and a refused key is dropped", async () => {

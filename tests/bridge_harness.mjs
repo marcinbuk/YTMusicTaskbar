@@ -22,13 +22,26 @@ export async function waitFor(check, timeoutMs, what) {
   }
 }
 
-// --- The server side of a WebSocket (the bridge is the client of all three) ---
-function acceptUpgrade(req, socket) {
-  const accept = crypto.createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
-  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+// --- How the parts of the widget sign what they send (written here again, so that the tests check bridge/ytm_auth.mjs) ---
+export const hmac = (secret, text) => crypto.createHmac("sha256", secret).update(text).digest("hex");
+
+export function signed(secret, kind, method, target, { ageSec = 0, nonce = crypto.randomBytes(16).toString("hex") } = {}) {
+  const sec = Math.floor(Date.now() / 1000) - ageSec;
+  return `${sec}:${nonce}:${hmac(secret, `${kind}\n${method}\n${target}\n${sec}\n${nonce}`)}`;
 }
 
-class WsPeer {
+function isSigned(secret, kind, req) {
+  const [sec, nonce, mac] = String(req.headers["x-ytm-auth"] || "").split(":");
+  return mac === hmac(secret, `${kind}\n${req.method}\n${req.url}\n${sec}\n${nonce}`) && Math.abs(Date.now() / 1000 - Number(sec)) < 60;
+}
+
+// --- The server side of a WebSocket (the bridge is the client of all three) ---
+function acceptUpgrade(req, socket, more = "") {
+  const accept = crypto.createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n${more}\r\n`);
+}
+
+export class WsPeer {
   constructor(socket, head, onText) {
     this.socket = socket;
     this.buf = head?.length ? Buffer.from(head) : Buffer.alloc(0);
@@ -36,6 +49,7 @@ class WsPeer {
     this.closed = false;
     socket.setNoDelay(true);
     socket.on("data", (c) => { this.buf = Buffer.concat([this.buf, c]); this.parse(); });
+    socket.on("end", () => this.close()); // the sockets of an http server stay half open otherwise
     socket.on("close", () => { this.closed = true; });
     socket.on("error", () => {});
     this.parse();
@@ -93,7 +107,7 @@ function listen(server) {
   return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve(server.address().port)));
 }
 
-async function freePort() {
+export async function freePort() {
   const s = net.createServer();
   const port = await listen(s);
   await new Promise((r) => s.close(r));
@@ -114,8 +128,20 @@ export function liteQueue(n, extra = {}) {
   return { status: 200, body: { items: liteItems(n), playlistId: "PLtest", firstVid: "vid0001", hasCont: false, expanded: true, expanding: false, videoPaused: false, videoTime: 10, ...extra } };
 }
 
+// The settings of the app after patch_pear_asar.mjs --configure-config
+export const PEAR_API = { enabled: true, authStrategy: "AUTH_AT_FIRST", secret: "s".repeat(43), authorizedClients: ["other", `ytmusictaskbar-${"ab".repeat(16)}`] };
+
+// What the app checks: a token that is signed with its secret, not too old, for a program that it knows
+function hasPearToken(token) {
+  const [head, body, mac] = String(token || "").split(".");
+  if (!mac || mac !== crypto.createHmac("sha256", PEAR_API.secret).update(`${head}.${body}`).digest("base64url")) return false;
+  const { id, iat, exp } = JSON.parse(Buffer.from(body, "base64url"));
+  const now = Math.floor(Date.now() / 1000);
+  return JSON.parse(Buffer.from(head, "base64url")).alg === "HS256" && PEAR_API.authorizedClients.includes(id) && iat <= now && exp > now;
+}
+
 async function fakePear() {
-  const pear = { requests: [], routes: new Map(), ws: null };
+  const pear = { requests: [], routes: new Map(), ws: null, refused: 0 };
   pear.routes.set("GET /api/v1/song", () => ({ status: 200, body: SONG }));
   pear.routes.set("GET /api/v1/volume", () => ({ status: 200, body: { state: 50, isMuted: false } }));
   pear.routes.set("GET /api/v1/like-state", () => ({ status: 200, body: { state: "INDIFFERENT" } }));
@@ -131,7 +157,9 @@ async function fakePear() {
     pear.requests.push(rec);
     for await (const _ of req) { /* drain the body */ }
     const route = pear.routes.get(`${req.method} ${p}`);
-    const out = route ? await route() : { status: 404, body: { error: "not found" } };
+    const allowed = hasPearToken(String(req.headers.authorization || "").replace(/^Bearer /, ""));
+    if (!allowed) pear.refused++;
+    const out = !allowed ? { status: 401, body: {} } : route ? await route() : { status: 404, body: { error: "not found" } };
     rec.status = out.status;
     rec.end = Date.now();
     try {
@@ -140,8 +168,14 @@ async function fakePear() {
     } catch {}
   });
   srv.on("upgrade", (req, socket, head) => {
+    socket.on("error", () => {});
     if (!req.url.startsWith("/api/v1/ws")) { socket.destroy(); return; }
     acceptUpgrade(req, socket);
+    if (!hasPearToken(new URL(req.url, "http://x").searchParams.get("token"))) {
+      pear.refused++;
+      socket.end(Buffer.from([0x88, 2, 1008 >> 8, 1008 & 0xff]));
+      return;
+    }
     pear.ws = new WsPeer(socket, head, () => {});
     // What Pear sends first: the song plays at 0:10
     pear.ws.send(JSON.stringify({ type: "PLAYER_INFO", song: SONG, isPlaying: true, position: 10, volume: 50, muted: false, repeat: "NONE" }));
@@ -176,11 +210,28 @@ export function wnpPlayer(frame) {
 }
 
 // --- Fake queue plugin (YTMQueue*.dll in Rainmeter) ---
-async function fakeQueuePlugin() {
-  const q = { msgs: [], peer: null };
-  const srv = http.createServer((req, res) => { res.writeHead(404); res.end(); });
+// It proves that it knows the secret, and says whether a connection to the WebNowPlaying port leads to its own Rainmeter
+async function fakeQueuePlugin(secret, wnp) {
+  const q = { msgs: [], peer: null, refused: 0, secret, wnpIsOurs: true };
+  const srv = http.createServer((req, res) => {
+    const m = /^\/wnp\?port=(\d+)$/.exec(req.url);
+    if (!m || !isSigned(secret, "queue", req)) {
+      q.refused++;
+      res.writeHead(403);
+      res.end();
+      return;
+    }
+    const answer = q.wnpIsOurs && wnp.peers.some((p) => p.socket.remotePort === Number(m[1])) ? "OK" : "NO";
+    res.end(hmac(q.secret, `wnp\n${answer}\n${req.headers["x-ytm-auth"].split(":")[1]}`));
+  });
   srv.on("upgrade", (req, socket, head) => {
-    acceptUpgrade(req, socket);
+    socket.on("error", () => {});
+    if (!isSigned(secret, "queue", req)) {
+      q.refused++;
+      socket.end("HTTP/1.1 403 Forbidden\r\n\r\n");
+      return;
+    }
+    acceptUpgrade(req, socket, `X-YTM-Auth: ${hmac(q.secret, `queue-server\n${req.headers["sec-websocket-key"]}`)}\r\n`);
     q.peer = new WsPeer(socket, head, (text) => q.msgs.push({ at: Date.now(), text }));
   });
   q.srv = srv;
@@ -194,21 +245,26 @@ async function fakeQueuePlugin() {
 export const queueTitles = (msg) => msg.text.split("\n").slice(1).filter(Boolean).map((l) => l.split("\t")[3]);
 
 // --- The bridge itself, cut off from everything real ---
-export async function startBridge(t, { setup = null, env = {} } = {}) {
+export async function startBridge(t, { setup = null, env = {}, connected = true } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ytm-bridge-test-"));
+  const secret = crypto.randomBytes(32).toString("hex");
   const pear = await fakePear();
   const wnp = await fakeWnp();
-  const queue = await fakeQueuePlugin();
+  const queue = await fakeQueuePlugin(secret, wnp);
   const lockPort = await freePort();
   const deadPort = await freePort();
   const roaming = path.join(tmp, "Roaming");
   const local = path.join(tmp, "Local");
-  fs.mkdirSync(roaming);
+  fs.mkdirSync(path.join(roaming, "Rainmeter"), { recursive: true });
   fs.mkdirSync(local);
-  if (setup) setup(pear, { tmp, roaming });
+  fs.writeFileSync(path.join(roaming, "Rainmeter", ".bridge_token"), secret);
+  const pearConfig = path.join(tmp, "pear_config.json");
+  fs.writeFileSync(pearConfig, JSON.stringify({ plugins: { "api-server": PEAR_API } }));
+  if (setup) setup(pear, { tmp, roaming, queue, pearConfig });
   const log = path.join(tmp, "bridge.log");
   const childEnv = {
     ...process.env,
+    PEAR_CONFIG: pearConfig,
     PEAR_PORT: String(pear.port),
     WNP_PORT: String(wnp.port),
     QUEUE_PORT: String(queue.port),
@@ -230,7 +286,7 @@ export async function startBridge(t, { setup = null, env = {} } = {}) {
     KODI_EXE: path.join(tmp, "no-kodi.exe"),
     KODI_HISTORY_FILE: path.join(tmp, "kodi_history.json"),
     KODI_DB_DIR: path.join(tmp, "KodiDb"),
-    KODI_PIP_NEXT_FILE: path.join(tmp, "pip_next.txt"),
+
     KODI_DATA_INC: path.join(tmp, "KodiData.inc"),
     PEAR_INSTANCE_KEY: "test",
     USERPROFILE: tmp,
@@ -241,15 +297,16 @@ export async function startBridge(t, { setup = null, env = {} } = {}) {
     ...env,
   };
   delete childEnv.YTM_BRIDGE_RESTART;
+  delete childEnv.YTM_TOKEN_FILE;
   const child = spawn(process.execPath, [BRIDGE], { env: childEnv, stdio: ["ignore", "ignore", "pipe"], windowsHide: true });
   let stderr = "";
   child.stderr.on("data", (c) => { stderr += c; });
   const exited = new Promise((r) => child.once("exit", r));
 
   const b = {
-    tmp, pear, wnp, queue, child, lockPort,
+    tmp, pear, wnp, queue, child, lockPort, secret,
     logText: () => { try { return fs.readFileSync(log, "utf8"); } catch { return ""; } },
-    status: async () => (await fetch(`http://127.0.0.1:${lockPort}/status`)).json(),
+    status: async () => JSON.parse(await control(b, "/status", "GET")),
   };
   t.after(async () => {
     child.kill();
@@ -264,7 +321,11 @@ export async function startBridge(t, { setup = null, env = {} } = {}) {
     }
     fs.rmSync(tmp, { recursive: true, force: true });
   });
-  await waitFor(() => pear.ws && queue.peer && wnp.peers.length > 0, 15000, `the bridge to connect (stderr: ${stderr})`);
+  if (connected) {
+    await waitFor(() => pear.ws && queue.peer && wnp.frames.length > 0, 15000, `the bridge to connect (stderr: ${stderr})`);
+  } else {
+    await waitFor(() => b.logText().includes("bridge started"), 15000, `the bridge to start (stderr: ${stderr})`);
+  }
   return b;
 }
 
@@ -324,9 +385,9 @@ export async function fakeJson(t, answer) {
   return web;
 }
 
-// Calls the bridge the way the skins do
-export async function control(b, route) {
-  const res = await fetch(`http://127.0.0.1:${b.lockPort}${route}`, { headers: { "x-ytm-bridge": "1" } });
+// Calls the bridge the way the plugin and the helper scripts do
+export async function control(b, route, method = "POST") {
+  const res = await fetch(`http://127.0.0.1:${b.lockPort}${route}`, { method, headers: { "X-YTM-Auth": signed(b.secret, "ctl", method, route) } });
   if (!res.ok) throw new Error(`${route}: HTTP ${res.status}`);
   return res.text();
 }

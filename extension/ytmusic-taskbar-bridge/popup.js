@@ -10,6 +10,8 @@
   const BRIDGE_INFO_WS = "ws://127.0.0.1:26539/ext";
   const RELEASE_CACHE_KEY = "ytmLatestRelease";
   const RELEASE_CACHE_MS = 6 * 3600 * 1000;
+  // Only an installer of this project is downloaded, whatever the answer or the copy in the storage says
+  const SETUP_URL = new RegExp(`^https://github\\.com/${REPO}/releases/download/v\\d[\\w.-]*/YTMusicTaskbar-Setup-v[\\d.]+\\.exe$`, "i");
   // Right after opening, a missing connection may only be reconnecting
   const GRACE_MS = 1800;
 
@@ -74,6 +76,8 @@
   const optDesktop = $("optDesktopPlayers");
   const reconnectBtn = $("reconnectBtn");
   const versionLabel = $("versionLabel");
+  const pairCard = $("pairCard");
+  const pairBtn = $("pairBtn");
   const setupCard = $("setupCard");
   const setupTitle = $("setupTitle");
   const setupText = $("setupText");
@@ -210,8 +214,12 @@
     setConn(dotWnp, txtWnp, Boolean(st.wnpConnected), early);
     setConn(dotQueue, txtQueue, Boolean(st.queueConnected), early);
 
+    // Something answers on the widget's port, but it is not the widget that this extension knows
+    const stranger = st.pairing === "changed";
+    pairCard.hidden = !stranger;
+
     // Neither connection works: the desktop app is missing or not running
-    const down = !st.wnpConnected && !st.queueConnected;
+    const down = !st.wnpConnected && !st.queueConnected && !stranger;
     setupCard.hidden = !(down && !early);
     if (!down) showMsg(setupMsg, "");
     // The app's bridge answers, so it is installed and only the widget (Rainmeter) is off: nothing to download
@@ -256,27 +264,45 @@
     }
   }
 
-  reconnectBtn.addEventListener("click", async () => {
-    reconnectBtn.disabled = true;
-    reconnectBtn.setAttribute("aria-busy", "true");
-    reconnectBtn.textContent = t("connecting") || "Connecting…";
-    await sendMsg({ event: "reconnectAll" });
+  async function connectAgain(btn, event) {
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    btn.textContent = t("connecting") || "Connecting…";
+    await sendMsg({ event });
     setTimeout(async () => {
-      reconnectBtn.disabled = false;
-      reconnectBtn.removeAttribute("aria-busy");
-      reconnectBtn.textContent = t("reconnect") || "Reconnect";
+      btn.disabled = false;
+      btn.removeAttribute("aria-busy");
+      btn.textContent = label;
       renderStatus(await sendMsg({ event: "getBridgeStatus" }));
       refreshAppInfo();
     }, 600);
-  });
+  }
+
+  reconnectBtn.addEventListener("click", () => connectAgain(reconnectBtn, "reconnectAll"));
+  pairBtn.addEventListener("click", () => connectAgain(pairBtn, "pairAgain"));
 
   // --- Latest release on GitHub, the desktop app's version -----------------
+
+  const cleanVersion = (v) => (typeof v === "string" && /^\d[\w.-]{0,30}$/.test(v) ? v : "");
+
+  function cleanRelease(r) {
+    const setupUrl = SETUP_URL.test(r?.setupUrl) ? r.setupUrl : "";
+    return {
+      ts: Number(r?.ts) || 0,
+      app: cleanVersion(r?.app),
+      ext: cleanVersion(r?.ext),
+      setupUrl,
+      setupName: setupUrl.split("/").pop(),
+    };
+  }
 
   async function loadLatest(force) {
     if (!force) {
       try {
-        const c = (await chrome.storage.local.get(RELEASE_CACHE_KEY))?.[RELEASE_CACHE_KEY];
-        if (c && c.app && Date.now() - (c.ts || 0) < RELEASE_CACHE_MS) return c;
+        const c = cleanRelease((await chrome.storage.local.get(RELEASE_CACHE_KEY))?.[RELEASE_CACHE_KEY]);
+        const age = Date.now() - c.ts;
+        if (c.app && age >= 0 && age < RELEASE_CACHE_MS) return c;
       } catch {}
     }
     try {
@@ -286,13 +312,12 @@
       const assets = Array.isArray(j.assets) ? j.assets : [];
       const setup = assets.find((a) => /^YTMusicTaskbar-Setup-v[\d.]+\.exe$/i.test(a.name || ""));
       const extZip = assets.find((a) => /^YTMusicTaskbar-Bridge-v[\d.]+\.zip$/i.test(a.name || ""));
-      const out = {
+      const out = cleanRelease({
         ts: Date.now(),
         app: String(j.tag_name || "").replace(/^v/i, ""),
-        ext: extZip ? (extZip.name.match(/-v([\d.]+)\.zip$/i) || [])[1] || "" : "",
-        setupUrl: setup?.browser_download_url || "",
-        setupName: setup?.name || "",
-      };
+        ext: extZip?.name.match(/-v([\d.]+)\.zip$/i)?.[1],
+        setupUrl: setup?.browser_download_url,
+      });
       if (!out.app) return null;
       try {
         await chrome.storage.local.set({ [RELEASE_CACHE_KEY]: out });
@@ -326,8 +351,8 @@
       timer = setTimeout(() => finish(null), 1500);
       ws.onmessage = (ev) => {
         try {
-          const j = JSON.parse(String(ev.data || ""));
-          finish(j && j.version ? j : null);
+          const version = cleanVersion(JSON.parse(String(ev.data || ""))?.version);
+          finish(version ? { version } : null);
         } catch {
           finish(null);
         }
@@ -393,7 +418,7 @@
       if (rel?.setupUrl) {
         // A tab that only downloads a file closes by itself
         await chrome.tabs.create({ url: rel.setupUrl, active: false });
-        showMsg(msgEl, t("downloadStarted", [rel.setupName || "YTMusicTaskbar-Setup.exe"]));
+        showMsg(msgEl, t("downloadStarted", [rel.setupName]));
       } else {
         await chrome.tabs.create({ url: RELEASES_URL });
         showMsg(msgEl, t("downloadPage"));
@@ -474,7 +499,7 @@
       `Browser: ${browserLine()}`,
       `OS: ${osLine()}`,
       `Widget link (:8974): ${st.wnpConnected ? "connected" : "not connected"}`,
-      `Queue link (:8975): ${st.queueConnected ? "connected" : "not connected"}`,
+      `Queue link (:8975): ${st.queueConnected ? "connected" : st.pairing === "changed" ? "not the paired widget" : "not connected"}`,
       `Active site: ${st.activeSite || "none"}`,
       `UI language: ${lang || "?"}`,
     ].join("\n");

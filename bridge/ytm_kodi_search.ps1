@@ -8,7 +8,6 @@ param(
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-Add-Type -AssemblyName System.Net.Http
 
 # Enable Per-Monitor DPI awareness so positioning above the taskbar matches Rainmeter
 Add-Type @"
@@ -239,15 +238,9 @@ try {
     [void]$form.ShowDialog()
 
     if ($script:submittedQuery) {
-        $enc = [System.Uri]::EscapeDataString($script:submittedQuery)
-        $url = "http://127.0.0.1:$Port/kodi/search?q=$enc"
         try {
-            $client = New-Object System.Net.Http.HttpClient
-            $client.Timeout = [TimeSpan]::FromSeconds(4)
-            $req = New-Object System.Net.Http.HttpRequestMessage([System.Net.Http.HttpMethod]::Get, $url)
-            $req.Headers.Add("X-YTM-Bridge", "1")
-            $client.SendAsync($req).GetAwaiter().GetResult() | Out-Null
-            $client.Dispose()
+            . (Join-Path $PSScriptRoot "ytm_auth.ps1")
+            Invoke-YtmBridge "/kodi/search?q=$([Uri]::EscapeDataString($script:submittedQuery))" -Port $Port | Out-Null
         } catch {}
     }
 } finally {

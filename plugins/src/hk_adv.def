@@ -2,3 +2,8 @@ LIBRARY advapi32.dll
 EXPORTS
 OpenProcessToken
 GetTokenInformation
+ConvertStringSecurityDescriptorToSecurityDescriptorW
+GetKernelObjectSecurity
+GetSecurityDescriptorOwner
+IsWellKnownSid
+SystemFunction036

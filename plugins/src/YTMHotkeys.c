@@ -95,6 +95,15 @@ typedef struct {
   char sin_zero[8];
 } SOCKADDR_IN;
 
+typedef struct { DWORD dwLowDateTime; DWORD dwHighDateTime; } FILETIME;
+
+typedef struct {
+  DWORD nLength;
+  void* lpSecurityDescriptor;
+  BOOL bInheritHandle;
+} SECURITY_ATTRIBUTES;
+_Static_assert(sizeof(SECURITY_ATTRIBUTES) == 24, "SECURITY_ATTRIBUTES == 24");
+
 /* kernel32.dll */
 __declspec(dllimport) HMODULE __stdcall GetModuleHandleW(LPCWSTR lpModuleName);
 __declspec(dllimport) HANDLE __stdcall CreateMutexW(void* sa, BOOL bInitialOwner, LPCWSTR lpName);
@@ -104,6 +113,8 @@ __declspec(dllimport) HANDLE __stdcall OpenProcess(DWORD dwDesiredAccess, BOOL b
 __declspec(dllimport) BOOL __stdcall CloseHandle(HANDLE hObject);
 __declspec(dllimport) HANDLE __stdcall CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, void* sa, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplate);
 __declspec(dllimport) BOOL __stdcall ReadFile(HANDLE hFile, void* lpBuffer, DWORD nNumberOfBytesToRead, DWORD* lpNumberOfBytesRead, void* lpOverlapped);
+__declspec(dllimport) DWORD __stdcall GetFileType(HANDLE hFile);
+__declspec(dllimport) void __stdcall GetSystemTimeAsFileTime(FILETIME* lpSystemTimeAsFileTime);
 __declspec(dllimport) HANDLE __stdcall CreateThread(void* sa, SIZE_T stack, DWORD (__stdcall *fn)(void*), void* param, DWORD flags, DWORD* tid);
 __declspec(dllimport) ULONGLONG __stdcall GetTickCount64(void);
 __declspec(dllimport) LPCWSTR __stdcall GetCommandLineW(void);
@@ -114,6 +125,11 @@ __declspec(dllimport) void __stdcall ExitProcess(UINT uExitCode);
 /* advapi32.dll */
 __declspec(dllimport) BOOL __stdcall OpenProcessToken(HANDLE ProcessHandle, DWORD DesiredAccess, HANDLE* TokenHandle);
 __declspec(dllimport) BOOL __stdcall GetTokenInformation(HANDLE TokenHandle, int TokenInformationClass, void* TokenInformation, DWORD TokenInformationLength, DWORD* ReturnLength);
+__declspec(dllimport) BOOL __stdcall ConvertStringSecurityDescriptorToSecurityDescriptorW(LPCWSTR text, DWORD revision, void** sd, DWORD* size);
+__declspec(dllimport) BOOL __stdcall GetKernelObjectSecurity(HANDLE Handle, DWORD RequestedInformation, void* pSecurityDescriptor, DWORD nLength, DWORD* lpnLengthNeeded);
+__declspec(dllimport) BOOL __stdcall GetSecurityDescriptorOwner(void* pSecurityDescriptor, void** pOwner, BOOL* lpbOwnerDefaulted);
+__declspec(dllimport) BOOL __stdcall IsWellKnownSid(void* pSid, int WellKnownSidType);
+__declspec(dllimport) BYTE __stdcall SystemFunction036(void* buf, DWORD len); /* RtlGenRandom */
 
 /* user32.dll */
 __declspec(dllimport) WORD __stdcall RegisterClassExW(const WNDCLASSEXW* wcx);
@@ -147,10 +163,8 @@ __declspec(dllimport) unsigned int __stdcall htonl(unsigned int hostlong);
 #define PROCESS_QUERY_LIMITED_INFORMATION 0x1000u
 #define TOKEN_QUERY 0x0008u
 #define TokenElevation 20
-#define GENERIC_READ 0x80000000u
-#define FILE_SHARE_READ 0x00000001u
-#define OPEN_EXISTING 3u
-#define FILE_ATTRIBUTE_NORMAL 0x80u
+#define OWNER_SECURITY_INFORMATION 1u
+#define WinBuiltinAdministratorsSid 26
 #define WM_INPUT 0x00FFu
 #define WM_TIMER 0x0113u
 #define RIDEV_INPUTSINK 0x00000100u
@@ -163,11 +177,12 @@ __declspec(dllimport) unsigned int __stdcall htonl(unsigned int hostlong);
 #define SO_SNDTIMEO 0x1005
 #define DEBOUNCE_MS 320ULL
 
+#include "ytm_auth.h"
+
 int _fltused = 0;
 
 static const WCHAR SETTINGS_IN_SKINS[] = L"YTMusicTaskbar\\@Resources\\Settings.inc";
 static WCHAR g_cfgWide[16384];
-static int g_selfElevated = 0;
 static int g_enabled = 1;
 static DWORD g_vkPrev = 0x21u; /* Page Up */
 static DWORD g_vkNext = 0x22u; /* Page Down */
@@ -175,7 +190,7 @@ static int g_wasPrevDown = 0;
 static int g_wasNextDown = 0;
 static ULONGLONG g_lastPrevMs = 0;
 static ULONGLONG g_lastNextMs = 0;
-static int g_pearPort = 26538;
+static int g_bridgePort = 26539;
 
 static void zero_mem(void* dst, SIZE_T n) {
   BYTE* p = (BYTE*)dst;
@@ -221,6 +236,7 @@ static int parse_hex_w(const WCHAR* s, int len, DWORD* out) {
     else if (c >= L'A' && c <= L'F') d = (DWORD)(c - L'A' + 10);
     else return 0;
     v = (v << 4) | d;
+    if (v > 0xFFFFu) return 0;
   }
   *out = v;
   return 1;
@@ -232,9 +248,19 @@ static int parse_dec_w(const WCHAR* s, int len, DWORD* out) {
   for (int i = 0; i < len; i++) {
     if (s[i] < L'0' || s[i] > L'9') return 0;
     v = v * 10u + (DWORD)(s[i] - L'0');
+    if (v > 0xFFFFu) return 0;
   }
   *out = v;
   return 1;
+}
+
+/* This program sees the keys of administrator windows, and every program of the user can change the settings. So it watches only
+   keys that give away nothing about what somebody types: Page Up/Down, End, Home, Insert, Delete, Pause, Scroll Lock, F1-F24
+   and the media keys. */
+static DWORD harmless_key(DWORD vk) {
+  int ok = vk == 0x13u || (vk >= 0x21u && vk <= 0x24u) || vk == 0x2Du || vk == 0x2Eu || (vk >= 0x70u && vk <= 0x87u) ||
+           vk == 0x91u || (vk >= 0xB0u && vk <= 0xB3u);
+  return ok ? vk : 0;
 }
 
 static DWORD parse_key_val(const WCHAR* s, int len) {
@@ -251,6 +277,8 @@ static DWORD parse_key_val(const WCHAR* s, int len) {
   if (wcs_ieq_len(s, len, L"HOME")) return 0x24u;
   if (wcs_ieq_len(s, len, L"INS") || wcs_ieq_len(s, len, L"INSERT")) return 0x2Du;
   if (wcs_ieq_len(s, len, L"DEL") || wcs_ieq_len(s, len, L"DELETE")) return 0x2Eu;
+  if (wcs_ieq_len(s, len, L"PAUSE")) return 0x13u;
+  if (wcs_ieq_len(s, len, L"SCROLL")) return 0x91u;
   if (wcs_ieq_len(s, len, L"MEDIA_NEXT")) return 0xB0u;
   if (wcs_ieq_len(s, len, L"MEDIA_PREV")) return 0xB1u;
   if (len >= 2 && w_upper(s[0]) == L'F' && s[1] >= L'1' && s[1] <= L'9') {
@@ -258,51 +286,46 @@ static DWORD parse_key_val(const WCHAR* s, int len) {
     if (parse_dec_w(s + 1, len - 1, &n) && n >= 1 && n <= 24) return 0x70u + (n - 1);
   }
   DWORD hv = 0;
-  if (parse_hex_w(s, len, &hv) && hv > 0 && hv < 256) return hv;
-  return 0;
+  return parse_hex_w(s, len, &hv) ? harmless_key(hv) : 0;
 }
 
 static BYTE g_cfgRaw[16384];
 
 /* Settings.inc below a skins folder. The folder may hold variables such as %USERPROFILE%. */
-static HANDLE open_settings_in(LPCWSTR skins) {
+static int read_settings_in(LPCWSTR skins) {
   WCHAR path[520];
   DWORD n = ExpandEnvironmentStringsW(skins, path, 460); /* counts the final zero too */
-  if (n < 2 || n > 460) return INVALID_HANDLE_VALUE;
+  if (n < 2 || n > 460) return -1;
   int at = (int)n - 1;
   if (path[at - 1] != L'\\') path[at++] = L'\\';
   for (int i = 0; (path[at + i] = SETTINGS_IN_SKINS[i]) != 0; i++) {}
-  return CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, (void*)0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, (HANDLE)0);
+  return read_small_file(path, g_cfgRaw, (int)sizeof(g_cfgRaw) - 2);
 }
 
 /* Rainmeter.ini says where the skins are: Documents is often not in the user's own folder, OneDrive moves it. */
-static HANDLE open_settings(void) {
+static int read_settings(void) {
   WCHAR ini[400], skins[400];
   DWORD n = ExpandEnvironmentStringsW(L"%APPDATA%\\Rainmeter\\Rainmeter.ini", ini, 400);
   if (n > 0 && n <= 400 && GetPrivateProfileStringW(L"Rainmeter", L"SkinPath", L"", skins, 400, ini) > 0) {
-    HANDLE h = open_settings_in(skins);
-    if (h != INVALID_HANDLE_VALUE) return h;
+    int got = read_settings_in(skins);
+    if (got >= 0) return got;
   }
-  return open_settings_in(L"%USERPROFILE%\\Documents\\Rainmeter\\Skins");
+  return read_settings_in(L"%USERPROFILE%\\Documents\\Rainmeter\\Skins");
 }
 
 static void reload_config(void) {
-  HANDLE h = open_settings();
-  if (h == INVALID_HANDLE_VALUE) return;
-  DWORD rd = 0;
-  BOOL ok = ReadFile(h, g_cfgRaw, sizeof(g_cfgRaw) - 2, &rd, (void*)0);
-  CloseHandle(h);
-  if (!ok || rd < 4) return;
+  int rd = read_settings();
+  if (rd < 4) return;
 
   const WCHAR* ws;
   int wlen;
   if (g_cfgRaw[0] == 0xFF && g_cfgRaw[1] == 0xFE) {
     ws = (const WCHAR*)(g_cfgRaw + 2);
-    wlen = (int)((rd - 2) / 2);
+    wlen = (rd - 2) / 2;
   } else {
-    DWORD off = (rd >= 3 && g_cfgRaw[0] == 0xEF && g_cfgRaw[1] == 0xBB && g_cfgRaw[2] == 0xBF) ? 3u : 0u;
+    int off = (g_cfgRaw[0] == 0xEF && g_cfgRaw[1] == 0xBB && g_cfgRaw[2] == 0xBF) ? 3 : 0;
     int out = 0;
-    for (DWORD i = off; i < rd && out < 16380; i++) g_cfgWide[out++] = (WCHAR)g_cfgRaw[i];
+    for (int i = off; i < rd && out < 16380; i++) g_cfgWide[out++] = (WCHAR)g_cfgRaw[i];
     ws = g_cfgWide;
     wlen = out;
   }
@@ -342,8 +365,24 @@ static int check_process_elevated(HANDLE hProc) {
   return (ok && elev != 0) ? 1 : 0;
 }
 
+/* One helper per session is enough. Any program could take the name of the mutex to keep this one from starting, but only an
+   administrator can make the Administrators group its owner: a mutex of somebody else does not count. */
+static int is_already_running(void) {
+  SECURITY_ATTRIBUTES sa;
+  BYTE sd[256];
+  void* owner = (void*)0;
+  BOOL byDefault = 0;
+  DWORD need = 0;
+  zero_mem(&sa, sizeof(sa));
+  sa.nLength = sizeof(sa);
+  if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(L"O:BAD:P(A;;GA;;;BA)(A;;GA;;;SY)", 1, &sa.lpSecurityDescriptor, (DWORD*)0)) return 0;
+  HANDLE mutex = CreateMutexW(&sa, 0, L"Local\\YTMHotkeysSingleInstance"); /* stays open as long as the program runs */
+  if (!mutex || GetLastError() != ERROR_ALREADY_EXISTS) return 0;
+  return GetKernelObjectSecurity(mutex, OWNER_SECURITY_INFORMATION, sd, sizeof(sd), &need) &&
+         GetSecurityDescriptorOwner(sd, &owner, &byDefault) && owner && IsWellKnownSid(owner, WinBuiltinAdministratorsSid);
+}
+
 static int is_foreground_elevated_or_protected(void) {
-  if (!g_selfElevated) return 0;
   HWND fg = GetForegroundWindow();
   if (!fg) return 0;
   DWORD pid = 0;
@@ -359,7 +398,11 @@ static int is_foreground_elevated_or_protected(void) {
   return el;
 }
 
-static int post_pear_api(int isNext) {
+/* The bridge changes the song (it knows whether YouTube Music, a browser or Kodi plays); it obeys only signed requests */
+static int post_to_bridge(int isNext) {
+  char req[640];
+  int rlen = bridge_request(isNext ? "/cmd?c=NEXT" : "/cmd?c=PREV", g_bridgePort, req, (int)sizeof(req));
+  if (!rlen) return 0;
   SOCKET s = socket(AF_INET, SOCK_STREAM, 0);
   if (s == INVALID_SOCKET) return 0;
   DWORD tmo = 1500;
@@ -369,27 +412,19 @@ static int post_pear_api(int isNext) {
   zero_mem(&addr, sizeof(addr));
   addr.sin_family = AF_INET;
   addr.sin_addr = htonl(0x7F000001u);
-  addr.sin_port = htons((unsigned short)g_pearPort);
+  addr.sin_port = htons((unsigned short)g_bridgePort);
   int ok = 0;
-  if (connect(s, &addr, sizeof(addr)) == 0) {
-    const char* req = isNext
-      ? "POST /api/v1/next HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-      : "POST /api/v1/previous HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
-    int rlen = 0;
-    while (req[rlen]) rlen++;
-    if (send(s, req, rlen, 0) == rlen) {
-      char buf[128];
-      recv(s, buf, sizeof(buf) - 1, 0);
-      ok = 1;
-    }
+  if (connect(s, &addr, sizeof(addr)) == 0 && send(s, req, rlen, 0) == rlen) {
+    char buf[128];
+    int n = recv(s, buf, sizeof(buf), 0);
+    ok = n > 12 && buf[9] == '2' && buf[10] == '0' && buf[11] == '0'; /* HTTP/1.1 200 */
   }
   closesocket(s);
   return ok;
 }
 
 static DWORD __stdcall post_thread_fn(void* param) {
-  int isNext = (int)(LONG_PTR)param;
-  post_pear_api(isNext);
+  post_to_bridge((int)(LONG_PTR)param);
   return 0;
 }
 
@@ -453,26 +488,18 @@ void __stdcall WinMainCRTStartup(void) {
 
   LPCWSTR cmd = GetCommandLineW();
   if (cmd && wcs_contains(cmd, L"--test-http")) {
-    /* Optional unit-test mode: parse config + send POST to test port 26599 */
+    /* For tests/hotkeys.test.mjs: read the settings, send both commands to port 26599, and tell with the exit code which of
+       them were refused (1, 2) and which keys are watched (the next two bytes) */
     reload_config();
-    g_pearPort = 26599;
-    int ok1 = post_pear_api(0);
-    int ok2 = post_pear_api(1);
-    UINT code = 0u;
-    if (!ok1) code |= 1u;
-    if (!ok2) code |= 2u;
-    if (g_vkPrev != 0x21u) code |= 4u;
-    if (g_vkNext != 0x22u) code |= 8u;
+    g_bridgePort = 26599;
+    UINT code = (g_vkPrev << 8) | (g_vkNext << 16);
+    if (!post_to_bridge(0)) code |= 1u;
+    if (!post_to_bridge(1)) code |= 2u;
     ExitProcess(code);
   }
 
-  HANDLE hMux = CreateMutexW((void*)0, 0, L"Local\\YTMHotkeysSingleInstance");
-  if (hMux && GetLastError() == ERROR_ALREADY_EXISTS) {
-    CloseHandle(hMux);
-    ExitProcess(0);
-  }
-
-  g_selfElevated = check_process_elevated(GetCurrentProcess());
+  /* Without administrator rights there is nothing to do: the plugin in Rainmeter sees the keys of all other windows itself */
+  if (!check_process_elevated(GetCurrentProcess()) || is_already_running()) ExitProcess(0);
   reload_config();
 
   HINSTANCE hInst = (HINSTANCE)GetModuleHandleW((LPCWSTR)0);

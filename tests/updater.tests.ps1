@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 Tests bridge\ytm_updater.ps1 without the network: GitHub, the downloads, the message boxes and the installer start are
 replaced by fakes, so the test checks which release it picks, when it waits, the SHA-256 check and what it would run.
@@ -38,7 +38,7 @@ $ast = [System.Management.Automation.Language.Parser]::ParseFile($updater, [ref]
 Assert-Eq $errors.Count 0 "ytm_updater.ps1 parses"
 $functions = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $false))
 foreach ($fn in $functions) {
-  if ($fn.Name -in @("Parse-SemVer", "Verify-Sha256", "Get-ShortNotes")) { . ([scriptblock]::Create($fn.Extent.Text)) }
+  if ($fn.Name -in @("Parse-SemVer", "Verify-Sha256", "Get-ShortNotes", "Test-Signature")) { . ([scriptblock]::Create($fn.Extent.Text)) }
 }
 
 Write-Host "=== 1. Parse-SemVer ==="
@@ -79,16 +79,19 @@ try {
   }
   $mutexName = "Local\YTMusicTaskbarUpdaterTest$PID"
   $source = $source.Replace('Local\YTMusicTaskbarUpdater', $mutexName)
-  Assert-True ($source.Contains('$mock.asked++') -and $source.Contains('$mock.said +=') -and $source.Contains($mutexName)) "message boxes and mutex are swapped in the copy"
+  # The real keys go out of the copy too: the made-up releases below are signed with made-up keys, or not at all
+  $source = [regex]::Replace($source, '(?ms)^\$releaseKeys = @\(\r?\n.*?^\)', "`$releaseKeys = @(`r`n)")
+  Assert-True ($source.Contains('$mock.asked++') -and $source.Contains('$mock.said +=') -and $source.Contains($mutexName) -and $source.Contains("`$releaseKeys = @(`r`n)")) "message boxes, mutex and keys are swapped in the copy"
   $updater = Join-Path $tmp "ytm_updater.ps1"
   [IO.File]::WriteAllText($updater, $source, (New-Object Text.UTF8Encoding($true)))
+  # Stands in for the script that asks the bridge
+  [IO.File]::WriteAllText((Join-Path $tmp "ytm_auth.ps1"), 'function Invoke-YtmBridge { if ($mock.status) { return ($mock.status | ConvertTo-Json -Depth 6) }; throw "the bridge is not running" }')
   # What Windows says about full-screen programs: 5 = none, 2 = there is one
   Add-Type -TypeDefinition 'namespace YTMusicTaskbar { public static class Shell { public static int State = 5; public static int SHQueryUserNotificationState(out int state) { state = State; return 0; } } }'
   function Invoke-RestMethod {
     [CmdletBinding()]
     param([Parameter(Position = 0)][string]$Uri, [hashtable]$Headers, [int]$TimeoutSec)
     if ($Uri -like "*/releases/latest") { if ($mock.release) { return $mock.release }; throw "GitHub is not reachable" }
-    if ($Uri -like "*/status") { if ($mock.status) { return $mock.status }; throw "the bridge is not running" }
     throw "unexpected request: $Uri"
   }
   function Invoke-WebRequest {
@@ -116,7 +119,7 @@ try {
   New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA, $env:APPDATA, $env:TEMP | Out-Null
   $logFile = Join-Path $env:LOCALAPPDATA "YTMusicTaskbar\logs\updater.log"
 
-  function New-Release([string]$Tag, [switch]$NoSums, [string]$SumsFor = "") {
+  function New-Release([string]$Tag, [switch]$NoSums, [string]$SumsFor = "", $SignWith = $null) {
     $v = $Tag -replace '^v', ''
     $exeName = "YTMusicTaskbar-Setup-v$v.exe"
     $base = "https://github.com/marcinbuk/YTMusicTaskbar/releases/download/$Tag"
@@ -131,6 +134,10 @@ try {
       [PSCustomObject]@{ name = $exeName; browser_download_url = "$base/$exeName" }
     )
     if (-not $NoSums) { $assets += [PSCustomObject]@{ name = "SHA256SUMS.txt"; browser_download_url = "$base/SHA256SUMS.txt" } }
+    if ($SignWith) {
+      $mock.files["$base/SHA256SUMS.txt.sig"] = [Text.Encoding]::ASCII.GetBytes([Convert]::ToBase64String($SignWith.SignData($mock.files["$base/SHA256SUMS.txt"], "SHA256")) + "`n")
+      $assets += [PSCustomObject]@{ name = "SHA256SUMS.txt.sig"; browser_download_url = "$base/SHA256SUMS.txt.sig" }
+    }
     $mock.release = [PSCustomObject]@{ tag_name = $Tag; html_url = "https://github.com/marcinbuk/YTMusicTaskbar/releases/tag/$Tag"; body = "Notes"; assets = $assets }
     $mock.downloads = @()
     $mock.started = @()
@@ -215,7 +222,7 @@ try {
   $setupExe = Join-Path $env:TEMP "YTMusicTaskbar-Update\YTMusicTaskbar-Setup-v2.4.2.exe"
   Assert-Eq $mock.started.Count 1 "update: starts one process"
   if ($mock.started.Count -eq 1) {
-    Assert-Eq $mock.started[0].FilePath "powershell.exe" "update: a process of its own waits for Setup"
+    Assert-Eq $mock.started[0].FilePath "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe" "update: a process of its own waits for Setup"
     Assert-True ($mock.started[0].Args.EndsWith("-File `"$updater`" -Mode Auto -RunSetup `"$setupExe`"")) "update: it gets the downloaded installer"
   }
 
@@ -288,7 +295,121 @@ try {
   New-Release "v2.4.2" -NoSums
   & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
   Assert-Eq $mock.downloads.Count 0 "release without SHA256SUMS.txt: nothing downloaded"
-  Assert-True ((Get-Content $logFile -Raw) -match "missing installer or SHA256SUMS.txt") "release without SHA256SUMS.txt: logged"
+  Assert-True ((Get-Content $logFile -Raw) -match "v2\.4\.2 has no SHA256SUMS\.txt; skipping") "release without SHA256SUMS.txt: logged"
+
+  Write-Host "=== 8. Only the files of that release ==="
+  # Only what fits exactly is an update: [what is wrong, change of the release]
+  foreach ($case in @(
+      @("the tag has something after the version", { $mock.release.tag_name = "v2.4.2/../../evil" }),
+      @("the installer is of another version", { $mock.release.assets[1].name = "YTMusicTaskbar-Setup-v2.4.0.exe" }),
+      @("the installer's name leads to another folder", { $mock.release.assets[1].name = "YTMusicTaskbar-Setup-v..\..\2.4.2.exe" }),
+      @("the installer lies on another server", { $mock.release.assets[1].browser_download_url = "https://github.com.evil.test/marcinbuk/YTMusicTaskbar/releases/download/v2.4.2/YTMusicTaskbar-Setup-v2.4.2.exe" }),
+      @("the installer comes without encryption", { $mock.release.assets[1].browser_download_url = $mock.release.assets[1].browser_download_url.Replace("https:", "http:") }),
+      @("the checksums lie in another project", { $mock.release.assets[2].browser_download_url = "https://github.com/somebody/YTMusicTaskbar/releases/download/v2.4.2/SHA256SUMS.txt" })
+    )) {
+    New-Release "v2.4.2"
+    & $case[1]
+    & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+    Assert-Eq "$LASTEXITCODE $($mock.downloads.Count) $($mock.started.Count)" "0 0 0" "nothing is downloaded when $($case[0])"
+  }
+
+  Write-Host "=== 9. Signed releases ==="
+  $theirs, $second, $stranger = 1..3 | ForEach-Object { New-Object Security.Cryptography.RSACryptoServiceProvider(2048) }
+  $unsigned = $updater
+  $updater = Join-Path $tmp "ytm_updater_signed.ps1"
+  $keys = ($theirs, $second | ForEach-Object { "    '$($_.ToXmlString($false))'" }) -join "`r`n"
+  [IO.File]::WriteAllText($updater, $source.Replace("`$releaseKeys = @(`r`n)", "`$releaseKeys = @(`r`n$keys`r`n)"), (New-Object Text.UTF8Encoding($true)))
+  Remove-Item $logFile
+  foreach ($key in $theirs, $second) {
+    New-Release "v2.4.2" -SignWith $key
+    & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+    Assert-Eq "$LASTEXITCODE $($mock.downloads.Count) $($mock.started.Count)" "0 3 1" "a release signed with one of the keys is installed"
+  }
+  Assert-True ((Get-Content $logFile -Raw) -match "Checked OK: YTMusicTaskbar-Setup-v2\.4\.2\.exe \(SHA-256 and signature\)") "signed release: logged"
+
+  New-Release "v2.4.2"
+  & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.downloads.Count) $($mock.started.Count) $($mock.said.Count)" "0 0 0 0" "a release without a signature is left alone"
+  Assert-True ((Get-Content $logFile -Raw) -match "v2\.4\.2 has no SHA256SUMS\.txt\.sig; skipping") "release without a signature: logged"
+  & $updater -Mode Manual -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$($mock.asked) $($mock.downloads.Count) $($mock.said.Count)" "$($mock.asked) 0 1" "Check for updates says that it cannot be checked"
+
+  New-Release "v2.4.2" -SignWith $stranger
+  & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.downloads.Count) $($mock.started.Count)" "1 2 0" "a release signed by somebody else: the installer is not even downloaded"
+  Assert-True ((Get-Content $logFile -Raw) -match "Update failed: The signature of SHA256SUMS\.txt is wrong") "wrong signature: logged"
+
+  # The checksums and the signature of an old release, put into a new one with a changed installer
+  New-Release "v2.4.0" -SignWith $theirs
+  $old = $mock.files
+  New-Release "v2.4.2" -SignWith $theirs
+  foreach ($name in "SHA256SUMS.txt", "SHA256SUMS.txt.sig") { $mock.files["https://github.com/marcinbuk/YTMusicTaskbar/releases/download/v2.4.2/$name"] = $old["https://github.com/marcinbuk/YTMusicTaskbar/releases/download/v2.4.0/$name"] }
+  & $updater -Mode Auto -SilentCheck -CurrentVersion 2.4.1 | Out-Null
+  Assert-Eq "$LASTEXITCODE $($mock.started.Count)" "1 0" "the signature of an old release does not help a new one"
+  Assert-True ((Get-Content $logFile -Raw) -match "No SHA-256 checksum was found for YTMusicTaskbar-Setup-v2\.4\.2\.exe") "signature of an old release: logged"
+  foreach ($bad in "", "not base64!", "QUJD") { Assert-Eq (Test-Signature -Data ([byte[]](1, 2)) -Signature $bad -Keys $theirs.ToXmlString($false)) $false "'$bad' is not a signature" }
+
+  Write-Host "=== 10. Making the key and signing a release ==="
+  $dist = Join-Path $tmp "dist"
+  $made = Join-Path $tmp "updater_with_key.ps1"
+  New-Item -ItemType Directory -Force -Path $dist | Out-Null
+  $meta = Get-Content -Path (Join-Path $repoRoot "version.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+  $files = "YTMusicTaskbar-Setup-v$($meta.version).exe", "YTMusicTaskbar-Bridge-v$($meta.components.extension).zip", "script.ytmusictaskbar.pip-$($meta.components.kodiPip).zip"
+  foreach ($f in $files + "YTMusicTaskbar-Setup-v1.0.0.exe") { [IO.File]::WriteAllText((Join-Path $dist $f), "content of $f") }
+  [IO.File]::WriteAllText($made, $source, (New-Object Text.UTF8Encoding($true)))
+  $sums = Join-Path $dist "SHA256SUMS.txt"
+
+  & (Join-Path $repoRoot "installer\sign_release.ps1") -Dist $dist -SumsOnly | Out-Null
+  $written = [IO.File]::ReadAllText($sums)
+  Assert-Eq (@($written.TrimEnd("`n").Split("`n")).Count) 3 "SHA256SUMS.txt: the three files of this version, not the older ones"
+  Assert-True (Verify-Sha256 -FilePath (Join-Path $dist $files[0]) -SumsText $written) "SHA256SUMS.txt: the updater understands it"
+  $said = & (Join-Path $repoRoot "installer\sign_release.ps1") -Dist $dist -Updater $made | Out-String
+  Assert-True ($said -match "Not signed" -and -not (Test-Path "$sums.sig")) "without a key in the updater the release stays unsigned, and the script says so"
+
+  $storeName = "YTMTest$PID" # not the store where the real key lives
+  $store = New-Object Security.Cryptography.X509Certificates.X509Store -ArgumentList $storeName, "CurrentUser"
+  $kept = @()
+  try {
+    $phrase = (New-Object Net.NetworkCredential("", "a made-up passphrase")).SecurePassword
+    $backup = Join-Path $tmp "key.pfx"
+    & (Join-Path $repoRoot "installer\new_release_key.ps1") -Backup $backup -Passphrase $phrase -Updater $made -StoreName $storeName | Out-Null
+    $inFile = [regex]::Match([IO.File]::ReadAllText($made), "(?s)releaseKeys = @\(\r\n(.*?)\r\n\)").Groups[1].Value
+    Assert-True ($inFile -match "^    '<RSAKeyValue><Modulus>[A-Za-z0-9+/=]{512}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'$") "the updater gets the public key (3072 bits), and only that"
+    $store.Open("ReadOnly")
+    $kept = @($store.Certificates)
+    Assert-Eq "$($kept.Count) $($kept[0].Subject) $($kept[0].HasPrivateKey)" "1 CN=YTMusicTaskbar release key True" "Windows keeps the private key"
+    Assert-Throws { $kept[0].Export("Pfx", "x") } "." "it cannot be copied from there"
+    Assert-Throws { & (Join-Path $repoRoot "installer\new_release_key.ps1") -Backup $backup -Passphrase $phrase -Updater $made -StoreName $storeName } "exists already" "a backup is never overwritten"
+
+    $public = [regex]::Match($inFile, "<RSAKeyValue>.*</RSAKeyValue>").Value
+    & (Join-Path $repoRoot "installer\sign_release.ps1") -Dist $dist -Updater $made -StoreName $storeName | Out-Null
+    Assert-True (Test-Signature -Data ([IO.File]::ReadAllBytes($sums)) -Signature ([IO.File]::ReadAllText("$sums.sig")) -Keys $public) "a release signed with the key from the store passes the updater's check"
+    Remove-Item "$sums.sig"
+    & (Join-Path $repoRoot "installer\sign_release.ps1") -Dist $dist -Updater $made -KeyFile $backup -Passphrase $phrase | Out-Null
+    Assert-True (Test-Signature -Data ([IO.File]::ReadAllBytes($sums)) -Signature ([IO.File]::ReadAllText("$sums.sig")) -Keys $public) "so does one signed with the backup of the key"
+    [IO.File]::AppendAllText($sums, "x")
+    Assert-Eq (Test-Signature -Data ([IO.File]::ReadAllBytes($sums)) -Signature ([IO.File]::ReadAllText("$sums.sig")) -Keys $public) $false "one changed letter in SHA256SUMS.txt breaks the signature"
+
+    # Another key than the one in the updater
+    [IO.File]::WriteAllText($made, $source.Replace("`$releaseKeys = @(`r`n)", "`$releaseKeys = @(`r`n    '$($stranger.ToXmlString($false))'`r`n)"), (New-Object Text.UTF8Encoding($true)))
+    Assert-Throws { & (Join-Path $repoRoot "installer\sign_release.ps1") -Dist $dist -Updater $made -KeyFile $backup -Passphrase $phrase } "private key for the release was not found" "a signature that nobody would accept is not made"
+    Assert-True (-not (Test-Path "$sums.sig")) "no old signature stays next to the new checksums"
+  } finally {
+    foreach ($cert in $kept) {
+      $key = [Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($cert)
+      if ($key -is [Security.Cryptography.RSACng]) { $key.Key.Delete() } else { $key.PersistKeyInCsp = $false; $key.Clear() }
+    }
+    $store.Close()
+    Remove-Item -Recurse -Path "HKCU:\Software\Microsoft\SystemCertificates\$storeName" -ErrorAction SilentlyContinue
+  }
+
+  # The keys that go out to people: only public ones, and long enough
+  $real = [IO.File]::ReadAllText((Join-Path $repoRoot "bridge\ytm_updater.ps1"))
+  $list = [regex]::Match($real, '(?ms)^\$releaseKeys = @\(\r?\n(.*?)^\)')
+  Assert-True $list.Success "ytm_updater.ps1 has its list of keys"
+  foreach ($line in ($list.Groups[1].Value -split "\r?\n" | Where-Object { $_.Trim() })) {
+    Assert-True ($line -match "^    '<RSAKeyValue><Modulus>[A-Za-z0-9+/=]{512,}</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'$") "a public key of at least 3072 bits"
+  }
 } finally {
   foreach ($k in $saved.Keys) { Set-Item -Path "env:$k" -Value $saved[$k] }
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

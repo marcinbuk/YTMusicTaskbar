@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     YTMusicTaskbar Auto-Updater.
-    Checks GitHub Releases for newer versions, verifies SHA-256 against SHA256SUMS.txt,
+    Checks GitHub Releases for newer versions, verifies the signature of SHA256SUMS.txt and the SHA-256 in it,
     and runs the unified one-file installer so skin, bridge, plugins, and the Kodi add-on
     stay 100% version-locked.
     Exit code 10: there is an update, but it has to wait for a game, a film or music. The bridge asks again sooner then.
@@ -24,6 +24,11 @@ $logDir = Join-Path $env:LOCALAPPDATA "YTMusicTaskbar\logs"
 New-Item -ItemType Directory -Force -Path $logDir -ErrorAction SilentlyContinue | Out-Null
 $logFile = Join-Path $logDir "updater.log"
 $skipFile = Join-Path $env:LOCALAPPDATA "YTMusicTaskbar\update_skip.txt"
+
+# The public keys of the maintainer (installer\new_release_key.ps1 adds one). With a key here, only a release that
+# installer\sign_release.ps1 has signed is installed, so whoever gets into the GitHub account cannot send anybody a program.
+$releaseKeys = @(
+)
 
 function Write-UpdLog {
     param([string]$Msg)
@@ -57,7 +62,10 @@ function Parse-SemVer {
 }
 
 function Get-BridgeStatus {
-    try { return Invoke-RestMethod -Uri "http://127.0.0.1:26539/status" -TimeoutSec 2 -ErrorAction Stop } catch { return $null }
+    try {
+        . (Join-Path $PSScriptRoot "ytm_auth.ps1")
+        return (Invoke-YtmBridge "/status" -Method GET -TimeoutMs 2000 | ConvertFrom-Json)
+    } catch { return $null }
 }
 
 function Test-PlaybackActive {
@@ -156,6 +164,19 @@ function Verify-Sha256 {
     return $true
 }
 
+function Test-Signature {
+    param([byte[]]$Data, [string]$Signature, [string[]]$Keys)
+    try { $sig = [Convert]::FromBase64String($Signature) } catch { return $false }
+    foreach ($key in $Keys) {
+        $rsa = New-Object Security.Cryptography.RSACryptoServiceProvider
+        try {
+            $rsa.FromXmlString($key)
+            if ($rsa.VerifyData($Data, "SHA256", $sig)) { return $true }
+        } finally { $rsa.Dispose() }
+    }
+    return $false
+}
+
 # One update at a time: the background check must not put a second question or a second Setup on top of an open one
 if (-not $CheckOnly) {
     $free = $false
@@ -213,12 +234,22 @@ try {
 }
 
 $remoteTag = [string]$rel.tag_name
+if ($remoteTag -notmatch '^[vV]?\d+\.\d+\.\d+\z') {
+    Write-UpdLog "The newest release is not a version: $remoteTag"
+    $remoteTag = "v0.0.0"
+}
 $remoteVerStr = $remoteTag -replace '^[vV]', ''
 $remoteVer = Parse-SemVer $remoteVerStr
 $hasUpdate = ($remoteVer -gt $localVer)
 
-$exeAsset = $rel.assets | Where-Object { $_.name -match '^YTMusicTaskbar-Setup-v.*\.exe$' } | Select-Object -First 1
-$sumAsset = $rel.assets | Where-Object { $_.name -ieq 'SHA256SUMS.txt' } | Select-Object -First 1
+# The files of a release have fixed names and addresses. The answer from GitHub only says whether they are there: the
+# installer of another version, or a file from somewhere else, is not an update.
+$exeName = "YTMusicTaskbar-Setup-v$remoteVerStr.exe"
+$fileBase = "https://github.com/$Repo/releases/download/$remoteTag"
+function Test-Asset([string]$Name) { return [bool]($rel.assets | Where-Object { $_.name -ceq $Name -and $_.browser_download_url -ceq "$fileBase/$Name" }) }
+$needed = @($exeName, "SHA256SUMS.txt")
+if ($releaseKeys) { $needed += "SHA256SUMS.txt.sig" }
+$missing = @($needed | Where-Object { -not (Test-Asset $_) })
 
 if ($CheckOnly) {
     [PSCustomObject]@{
@@ -226,8 +257,8 @@ if ($CheckOnly) {
         remoteVersion = $remoteVerStr
         remoteTag     = $remoteTag
         hasUpdate     = $hasUpdate
-        installerUrl  = if ($exeAsset) { $exeAsset.browser_download_url } else { "" }
-        sumsUrl       = if ($sumAsset) { $sumAsset.browser_download_url } else { "" }
+        installerUrl  = if ($missing -contains $exeName) { "" } else { "$fileBase/$exeName" }
+        sumsUrl       = if ($missing -contains "SHA256SUMS.txt") { "" } else { "$fileBase/SHA256SUMS.txt" }
         releaseUrl    = [string]$rel.html_url
     } | ConvertTo-Json -Depth 4
     exit 0
@@ -241,10 +272,10 @@ if (-not $hasUpdate) {
     exit 0
 }
 
-if (-not $exeAsset -or -not $sumAsset) {
-    Write-UpdLog "Release $remoteTag missing installer or SHA256SUMS.txt; skipping."
+if ($missing) {
+    Write-UpdLog "Release $remoteTag has no $($missing -join ', '); skipping."
     if ($Mode -eq "Manual" -and -not $SilentCheck) {
-        Show-Msg "Version v$remoteVerStr is available, but its installer or SHA256SUMS.txt file is missing.`nSee: $($rel.html_url)" "YTMusicTaskbar — Updates" "Warning"
+        Show-Msg "Version v$remoteVerStr is available, but it cannot be checked: $($missing -join ', ') is missing.`nTry again later, or see https://github.com/$Repo/releases" "YTMusicTaskbar — Updates" "Warning"
     }
     exit 0
 }
@@ -263,7 +294,7 @@ if ($wait) {
 # Prompt user in Prompt / Manual modes
 if ($Mode -ne "Auto") {
     $notes = Get-ShortNotes ([string]$rel.body)
-    $msg = "YTMusicTaskbar v$remoteVerStr is available (you have v$localVerStr).`n`n$notes`n`nDownload it, verify the SHA-256 checksum, and install the update now?"
+    $msg = "YTMusicTaskbar v$remoteVerStr is available (you have v$localVerStr).`n`n$notes`n`nDownload it, check that it is genuine, and install the update now?"
     if (-not (Ask-YesNo $msg)) {
         Write-UpdLog "User declined update to v$remoteVerStr."
         if ($SilentCheck) { Set-SkippedVersion $remoteVerStr }
@@ -273,17 +304,22 @@ if ($Mode -ne "Auto") {
 
 $dlDir = Join-Path $env:TEMP "YTMusicTaskbar-Update"
 New-Item -ItemType Directory -Force -Path $dlDir | Out-Null
-$exePath = Join-Path $dlDir $exeAsset.name
+$exePath = Join-Path $dlDir $exeName
 $sumsPath = Join-Path $dlDir "SHA256SUMS.txt"
 
 try {
-    Write-UpdLog "Downloading $($exeAsset.name) and SHA256SUMS.txt for v$remoteVerStr..."
-    Invoke-WebRequest -Uri $sumAsset.browser_download_url -OutFile $sumsPath -UseBasicParsing -TimeoutSec 30
-    Invoke-WebRequest -Uri $exeAsset.browser_download_url -OutFile $exePath -UseBasicParsing -TimeoutSec 180
-
-    $sumsText = Get-Content -Path $sumsPath -Raw -Encoding UTF8
-    Verify-Sha256 -FilePath $exePath -SumsText $sumsText | Out-Null
-    Write-UpdLog "SHA-256 verified OK for $($exeAsset.name)."
+    Write-UpdLog "Downloading $($needed -join ', ') for v$remoteVerStr..."
+    Invoke-WebRequest -Uri "$fileBase/SHA256SUMS.txt" -OutFile $sumsPath -UseBasicParsing -TimeoutSec 30
+    $sums = [IO.File]::ReadAllBytes($sumsPath)
+    if ($releaseKeys) {
+        Invoke-WebRequest -Uri "$fileBase/SHA256SUMS.txt.sig" -OutFile "$sumsPath.sig" -UseBasicParsing -TimeoutSec 30
+        if (-not (Test-Signature -Data $sums -Signature ([IO.File]::ReadAllText("$sumsPath.sig")) -Keys $releaseKeys)) {
+            throw "The signature of SHA256SUMS.txt is wrong, so this release does not come from the maintainer."
+        }
+    }
+    Invoke-WebRequest -Uri "$fileBase/$exeName" -OutFile $exePath -UseBasicParsing -TimeoutSec 180
+    Verify-Sha256 -FilePath $exePath -SumsText ([Text.Encoding]::UTF8.GetString($sums)) | Out-Null
+    Write-UpdLog "Checked OK: $exeName (SHA-256$(if ($releaseKeys) { ' and signature' }))."
 
     # Music or a game may have started during the download. After a Yes the update starts at once.
     $wait = if ($Mode -eq "Auto") { Get-WaitReason } else { "" }
@@ -294,7 +330,7 @@ try {
 
     Write-UpdLog "Launching installer..."
     $stage2 = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "`"$PSCommandPath`"", "-Mode", $Mode, "-RunSetup", "`"$exePath`"")
-    Start-Process -FilePath "powershell.exe" -ArgumentList $stage2 -WindowStyle Hidden
+    Start-Process -FilePath (Join-Path ([Environment]::SystemDirectory) "WindowsPowerShell\v1.0\powershell.exe") -ArgumentList $stage2 -WindowStyle Hidden
     exit 0
 } catch {
     Write-UpdLog "Update failed: $($_.Exception.Message)"

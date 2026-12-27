@@ -2,7 +2,7 @@
 <#
 Tests bridge\ytm_report_bug.ps1: what it removes from the logs (keys, tokens, cookies, account name,
 profile paths, e-mail addresses) and which Kodi lines it keeps. Nothing is sent anywhere: the full run
-uses -DryRun, fake log files in a temp folder and a bridge address nobody listens on.
+uses -DryRun, fake log files in a temp folder and a port nobody listens on.
 
     powershell -ExecutionPolicy Bypass -File .\tests\report_bug.tests.ps1
 #>
@@ -51,6 +51,25 @@ $cases = @(
   @("Set-Cookie header", 'Set-Cookie: SID=xyz; Path=/; HttpOnly', 'Set-Cookie: <REDACTED>'),
   @("password=", 'login password=hunter2 ok', 'login password=<REDACTED> ok'),
   @("e-mail address", 'contact: jan.kowalski+ytm@example.co.uk', 'contact: <EMAIL>'),
+  @("e-mail address in a URL", 'https://x.test/a?mail=jan%40example.com&b=1', 'https://x.test/a?mail=<EMAIL>&b=1'),
+  @("password in an address with an IP", 'open smb://jan:p@ss@192.168.1.5/films/a.mkv failed', 'open smb://<REDACTED>@192.168.1.5/films/a.mkv failed'),
+  @("password of a proxy", 'proxy http://user:pass@proxy.example:8080', 'proxy http://<REDACTED>@proxy.example:8080'),
+  @("TV stream with an account", 'http://tv.example:8080/live/jan/pass123/77.ts', 'http://tv.example:8080/live/<REDACTED>/77.ts'),
+  @("signed stream address", 'https://v.example/a.m3u8?sig=0a1b2c&expire=5', 'https://v.example/a.m3u8?sig=<REDACTED>&expire=5'),
+  @("Python dictionary", "{'Authorization': 'Basic dXNlcjpw', 'Cookie': b'a=1; b=2', 'Range': 'bytes=0-'}", "{'Authorization': '<REDACTED>', 'Cookie': b'<REDACTED>', 'Range': 'bytes=0-'}"),
+  @("Python dictionary, cut off", "headers {'X-Api-Key': 'abc def", "headers {'X-Api-Key': '<REDACTED>'"),
+  @("quoted header", 'curl -H "Authorization: Basic dXNlcjpw" -H ''Cookie: a=1; b=2'' x', 'curl -H "Authorization: <REDACTED>" -H ''Cookie: <REDACTED>'' x'),
+  @("JSON Authorization", '{"Authorization": "SAPISIDHASH 1700000000_ab12", "n": 1}', '{"Authorization": "<REDACTED>", "n": 1}'),
+  @("JSON inside JSON", '{"line":"{\"token\":\"ab c\",\"n\":1}"}', '{"line":"{\"token\":\"<REDACTED>\",\"n\":1}"}'),
+  @("several cookies after =", 'Cookie=SID=x; HSID=y', 'Cookie=<REDACTED>'),
+  @("password with spaces", 'password="my secret pass" ok', 'password="<REDACTED>" ok'),
+  @("SAPISIDHASH", 'sent SAPISIDHASH 1700000000_0a1b2c3d4e', 'sent SAPISIDHASH <REDACTED>'),
+  @("Basic without a header name", 'auth Basic dXNlcjpwYXNz sent', 'auth Basic <REDACTED> sent'),
+  @("the word basic", 'basic functionality, Basic information', 'basic functionality, Basic information'),
+  @("signed token", 'x eyJhbGciOiJIUzI1NiJ9.eyJpZCI6IjEifQ.abc-_1 y', 'x <REDACTED> y'),
+  @("escaped profile path", 'plugin://x/?f=C%3a%5cUsers%5cJan%20K%5cVideos', 'plugin://x/?f=C%3a%5cUsers%5c<USER>%5cVideos'),
+  @("profile path escaped twice", 'C%253A%252FUsers%252Fjan%252Fa', 'C%253A%252FUsers%252F<USER>%252Fa'),
+  @("profile folder of another PC", '\\NAS\Users\jan\film.mkv', '\\NAS\Users\<USER>\film.mkv'),
   @("ordinary log line unchanged", 'queue expand finished (PL1|vid): +40 -> 140 items (dom=140, complete)', 'queue expand finished (PL1|vid): +40 -> 140 items (dom=140, complete)'),
   @("words that only contain a key name unchanged", 'tokenizer=on secretary: Anna', 'tokenizer=on secretary: Anna')
 )
@@ -61,6 +80,9 @@ $savedUser = $env:USERNAME
 try {
   $env:USERNAME = "Zenobiusz"
   Assert-Eq (Sanitize-DiagText 'D:\Zenobiusz\Muzyka, zenobiusz2, Zenobiusza') 'D:\<USER>\Muzyka, zenobiusz2, Zenobiusza' "account name outside the profile folder (whole word only)"
+  Assert-Eq (Sanitize-DiagText 'D%3A%5CZenobiusz%5CMuzyka') 'D%3A%5C<USER>%5CMuzyka' "account name after an escaped character"
+  $env:USERNAME = "Jan Kowalski"
+  Assert-Eq (Sanitize-DiagText 'x=D:/Jan%20Kowalski/a') 'x=D:/<USER>/a' "account name with an escaped space"
   $env:USERNAME = "Bob"
   Assert-Eq (Sanitize-DiagText 'Bob likes Bobby') 'Bob likes Bobby' "account names under 4 letters are left alone"
 } finally {
@@ -76,6 +98,11 @@ try {
   Assert-Eq (Read-TailSanitized -Path $numbered -Lines 2) "line 99`nline 100 MATCH" "without a filter: the last lines"
   Assert-Eq (Read-TailSanitized -Path $numbered -Lines 3 -FilterRegex "MATCH") "line 80 MATCH`nline 90 MATCH`nline 100 MATCH" "with a filter: the last matching lines of a longer stretch"
   Assert-Eq (Read-TailSanitized -Path (Join-Path $tmp "missing.log")) "(file not found)" "missing file"
+  $inUse = Join-Path $tmp "in use.log"
+  $handle = [IO.File]::Open($inUse, "Create", "Write", "None")
+  try { $message = Read-TailSanitized -Path $inUse } finally { $handle.Close() }
+  Assert-True ($message -like "(could not read file:*in use.log*") "a file that cannot be read"
+  if ($tmp -match '\\Users\\([^\\]+)') { Assert-True ($message -like "*\Users\<USER>\*" -and $message -notlike "*$($Matches[1])*") "its message has no account name" }
 
   $utf16 = Join-Path $tmp "Settings16.inc"
   $settingsText = "[Variables]`r`n; a comment`r`nTmdbApiKey=0123456789abcdef`r`nMovieWallFolder=D:\Filmy`r`nVolume=50`r`n"
@@ -111,12 +138,12 @@ try {
   $settings = Join-Path $tmp "Settings.inc"
   [IO.File]::WriteAllText($settings, $settingsText, (New-Object Text.UnicodeEncoding($false, $true)))
 
-  # Port 9 (discard) is not listening on Windows: the status request fails at once
+  # The secret is there, but nothing listens on port 9 (discard) on Windows: the status request fails at once
   $ps = Join-Path $PSHOME "powershell.exe"
   $savedLocal = $env:LOCALAPPDATA
   try {
     $env:LOCALAPPDATA = $local
-    $res = & $ps -NoProfile -ExecutionPolicy Bypass -File $script -DryRun -OutDir $out -RainmeterAppData $rm -KodiLogPath $kodiLog -SettingsPath $settings -BridgeStatusUrl "http://127.0.0.1:9/status" 2>&1
+    $res = & $ps -NoProfile -ExecutionPolicy Bypass -File $script -DryRun -OutDir $out -RainmeterAppData $rm -KodiLogPath $kodiLog -SettingsPath $settings -BridgePort 9 2>&1
   } finally {
     $env:LOCALAPPDATA = $savedLocal
   }

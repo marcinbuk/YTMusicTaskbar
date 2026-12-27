@@ -3,15 +3,16 @@
 .SYNOPSIS
     YTMusicTaskbar Sanitized Diagnostic & Bug Log Reporter.
     Collects sanitized logs (no username, no API keys, no cookies/tokens),
-    packages a ZIP on Desktop, copies summary to clipboard, and opens a pre-filled
-    GitHub Issue on marcinbuk/YTMusicTaskbar so the author gets actionable logs.
+    packages a ZIP on Desktop, copies a summary to the clipboard, and opens a new GitHub issue
+    on marcinbuk/YTMusicTaskbar. The page gets only the versions: the logs stay on this PC until
+    the user has looked at them and pastes or attaches them.
 #>
 param(
     [string]$Repo = "marcinbuk/YTMusicTaskbar",
     [string]$SettingsPath = "",
     [string]$RainmeterAppData = "$env:APPDATA\Rainmeter",
     [string]$KodiLogPath = "$env:APPDATA\Kodi\kodi.log",
-    [string]$BridgeStatusUrl = "http://127.0.0.1:26539/status",
+    [int]$BridgePort = 26539,
     [string]$OutDir = "",
     [switch]$DryRun
 )
@@ -23,26 +24,36 @@ function Sanitize-DiagText {
     param([string]$Text)
     if (-not $Text) { return "" }
     $s = $Text
-    $secretKey = '(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|cookie|sapisid|session[_-]?id)'
-    # Whole header values: "Authorization: Basic xyz", "Cookie: a=1; b=2"
-    $s = [regex]::Replace($s, '(?i)\b((?:proxy-)?authorization\s*[:=]\s*)[^\r\n"'']+', '${1}<REDACTED>')
-    $s = [regex]::Replace($s, '(?i)\b((?:set-)?cookie\s*:\s*)[^\r\n"'']+', '${1}<REDACTED>')
-    # JSON string values whose key names a secret: "apiKey": "...", "cookie": "a=1; b=2"
-    $s = [regex]::Replace($s, '(?i)("[A-Za-z0-9_-]*(?:' + $secretKey + '|authorization)[A-Za-z0-9_-]*"\s*:\s*")(?:[^"\\]|\\.)*(")', '${1}<REDACTED>${2}')
+    $secretKey = '(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret|cookie|authorization|sapisid|session[_-]?id)'
+    # Addresses: user:password@server, the user and password in the path of a TV stream, and keys in the query
+    $s = [regex]::Replace($s, '(?i)\b([a-z][a-z0-9+.-]*://)[^/\s"''<>]+@', '${1}<REDACTED>@')
+    $s = [regex]::Replace($s, '(?i)(://[^/\s"''<>]+/(?:live|movie|series)/)[^/\s"''<>]+/[^/\s"''<>]+/', '${1}<REDACTED>/')
+    $s = [regex]::Replace($s, '(?i)([?&](?:key|sig|signature|auth|pass|pwd|jwt|user|username|login)=)[^\s&"''<>]+', '${1}<REDACTED>')
+    # Whole header values: "Authorization: Basic xyz", "Cookie: a=1; b=2", also with = instead of :
+    $s = [regex]::Replace($s, '(?i)\b((?:(?:proxy-)?authorization|(?:set-)?cookie)\s*[:=]\s*)[^\r\n"''<]+', '${1}<REDACTED>')
+    # Quoted values whose name says that they are secret, in JSON, Python ('Cookie': b'a=1; b=2') and INI files (password="a b"),
+    # and in JSON inside a JSON text (\"token\":\"...\"). The end of the line ends a text that was cut off.
+    $s = [regex]::Replace($s, '(?i)((?:["''][A-Za-z0-9_-]*' + $secretKey + '[A-Za-z0-9_-]*["'']|' + $secretKey + ')\s*[:=]\s*[ubr]{0,2})(["''])(?:(?!\2)[^\\\r\n]|\\.)*(?:\2|(?=[\r\n])|\z)', '${1}${2}<REDACTED>${2}')
+    $s = [regex]::Replace($s, '(?i)(' + $secretKey + '[A-Za-z0-9_-]*\\+["'']\s*[:=]\s*\\+["''])(?:(?!\\+["''])[^\r\n])*', '${1}<REDACTED>')
     # key=value and key: value (URLs, INI lines, log lines)
-    $s = [regex]::Replace($s, '(?i)(' + $secretKey + '["'']?\s*[:=]\s*["'']?)[^\s&;"'',}<>]+', '${1}<REDACTED>')
-    $s = [regex]::Replace($s, '(?i)\b(Bearer\s+)[A-Za-z0-9._\-~+/=]{8,}', '${1}<REDACTED>')
+    $s = [regex]::Replace($s, '(?i)(' + $secretKey + '["'']?\s*[:=]\s*["'']?)(?![ubr]{1,2}["''])[^\s&;"'',}<>]+', '${1}<REDACTED>')
+    # The same without a name: "Bearer ...", "SAPISIDHASH ...", "Basic dXNlcjpw", and signed tokens (JWT)
+    $s = [regex]::Replace($s, '(?i)\b((?:Bearer|SAPISID\w*HASH|Digest|Negotiate|NTLM)\s+)[A-Za-z0-9._\-~+/=]{8,}', '${1}<REDACTED>')
+    $s = [regex]::Replace($s, '\b([Bb]asic\s+)(?=[A-Za-z0-9+/]*[A-Z0-9+/=])[A-Za-z0-9+/]{8,}={0,2}(?![A-Za-z0-9])', '${1}<REDACTED>')
+    $s = [regex]::Replace($s, '\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*', '<REDACTED>')
     # Personal settings
     $s = [regex]::Replace($s, '(?im)^(\s*TmdbApiKey\s*=).*$', '${1}<REDACTED>')
     $s = [regex]::Replace($s, '(?im)^(\s*MovieWallFolder\s*=\s*)\S.*$', '${1}<CUSTOM_FOLDER_SET>')
-    # Windows profile paths: C:\Users\<name>, C:/Users/<name> and JSON's C:\\Users\\<name>
-    $s = [regex]::Replace($s, '(?i)\b([A-Z]:(?:\\\\|\\|/)Users(?:\\\\|\\|/))[^\\/\r\n"'']+', '${1}<USER>')
-    # The Windows account name anywhere else (custom folders, messages)
+    # Windows profile paths: C:\Users\<name>, C:/Users/<name>, JSON's C:\\Users\\<name>, \\PC\Users\<name>, and C%3A%5CUsers%5C<name> from addresses
+    $slash = '(?:\\|/|%(?:25)*(?:5c|2f))'
+    $s = [regex]::Replace($s, '(?i)((?::|%(?:25)*3a|(?:\\\\|//)[^\\/\s"'']+)' + $slash + '+Users' + $slash + '+)(?:(?!' + $slash + ')[^\r\n"''&?<])+', '${1}<USER>')
+    # The Windows account name anywhere else (custom folders, messages), also right after an escaped character (%5C<name>)
     if ($env:USERNAME -and $env:USERNAME.Length -ge 4) {
-        $s = [regex]::Replace($s, '(?i)(?<![A-Za-z0-9])' + [regex]::Escape($env:USERNAME) + '(?![A-Za-z0-9])', '<USER>')
+        $names = @($env:USERNAME, [Uri]::EscapeDataString($env:USERNAME)) | Select-Object -Unique | ForEach-Object { [regex]::Escape($_) }
+        $s = [regex]::Replace($s, '(?i)(?:(?<![A-Za-z0-9])|(?<=%[0-9A-F]{2}))(?:' + ($names -join '|') + ')(?![A-Za-z0-9])', '<USER>')
     }
     # E-mail addresses
-    $s = [regex]::Replace($s, '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}', '<EMAIL>')
+    $s = [regex]::Replace($s, '(?i)[a-z0-9._%+-]+(?:@|%40)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}', '<EMAIL>')
     return $s
 }
 
@@ -58,7 +69,7 @@ function Read-TailSanitized {
         }
         return Sanitize-DiagText (($raw -join "`n").Trim())
     } catch {
-        return "(could not read file: $($_.Exception.Message))"
+        return Sanitize-DiagText "(could not read file: $($_.Exception.Message))" # the message has the path in it
     }
 }
 
@@ -110,8 +121,8 @@ $kodiInstalled = Test-Path "$env:APPDATA\Kodi"
 
 $bridgeStatus = "(bridge is not responding at 127.0.0.1:26539)"
 try {
-    $st = Invoke-RestMethod -Uri $BridgeStatusUrl -TimeoutSec 2 -ErrorAction Stop
-    $bridgeStatus = Sanitize-DiagText ($st | ConvertTo-Json -Depth 6)
+    . (Join-Path $PSScriptRoot "ytm_auth.ps1")
+    $bridgeStatus = Sanitize-DiagText (Invoke-YtmBridge "/status" -Method GET -Port $BridgePort -TimeoutMs 2000)
 } catch {}
 
 $bridgeLog = Read-TailSanitized -Path (Join-Path $RainmeterAppData "ytm_pear_bridge.log") -Lines 100
@@ -154,7 +165,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory($staging, $zipPath, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 Remove-Item -Path $staging -Recurse -Force -ErrorAction SilentlyContinue
 
-# Concise Markdown summary for pre-filled GitHub Issue URL (kept safely under browser URL length limit)
+# Concise Markdown summary for the clipboard
 $shortBridgeLog = (($bridgeLog -split "`r?`n") | Select-Object -Last 25) -join "`n"
 if ($shortBridgeLog.Length -gt 1800) { $shortBridgeLog = $shortBridgeLog.Substring($shortBridgeLog.Length - 1800) }
 $shortStatus = $bridgeStatus
@@ -188,22 +199,20 @@ if ($DryRun) {
 
 try { Set-Clipboard -Value $issueBody } catch {}
 
+# Opening the page already sends its address to GitHub, so there is nothing from the logs in it
 $titleEnc = [System.Uri]::EscapeDataString("[Bug v$ver] ")
-$bodyEnc = [System.Uri]::EscapeDataString($issueBody)
-$issueUrl = "https://github.com/$Repo/issues/new?labels=bug&title=$titleEnc&body=$bodyEnc"
-if ($issueUrl.Length -gt 7500) {
-    $shortBody = "### What happened?`n`n### Environment`n$envSummary`n`n*(Paste the log summary with Ctrl+V or attach `YTMusicTaskbar-Logs-$stamp.zip` from your Desktop.)*"
-    $issueUrl = "https://github.com/$Repo/issues/new?labels=bug&title=$titleEnc&body=$([System.Uri]::EscapeDataString($shortBody))"
-}
+$pageBody = "### What happened?`n`n`n### Environment`n$envSummary`n`n### Logs`n*(Paste the summary here with Ctrl+V, or attach YTMusicTaskbar-Logs-$stamp.zip from your Desktop.)*"
+$issueUrl = "https://github.com/$Repo/issues/new?labels=bug&title=$titleEnc&body=$([System.Uri]::EscapeDataString($pageBody))"
 
 Start-Process $issueUrl
 
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.MessageBox]::Show(
     "Anonymized logs are ready. Passwords, API keys, and your Windows account name were removed.`n`n" +
-    "1. A GitHub issue form is open. Describe the problem and click Create when you’re ready.`n" +
-    "2. The full log bundle is saved here. You can attach it to the report:`n$zipPath`n`n" +
-    "A short log summary was also copied to your clipboard (Ctrl+V).",
+    "1. A GitHub issue form is open. Describe the problem.`n" +
+    "2. A short log summary is in your clipboard. Paste it into the form (Ctrl+V) and look through it.`n" +
+    "3. The full log bundle is saved here. You can look inside and attach it as well:`n$zipPath`n`n" +
+    "Nothing from the logs was sent. It is public once you click Create.",
     "YTMusicTaskbar — Send logs",
     [System.Windows.Forms.MessageBoxButtons]::OK,
     [System.Windows.Forms.MessageBoxIcon]::Information

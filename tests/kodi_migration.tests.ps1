@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 <#
 .SYNOPSIS
     Tests Kodi PiP add-on migration and upgrade scenarios (script.obrazwobrazie -> script.ytmusictaskbar.pip).
@@ -13,6 +13,8 @@
          - Preserves newer user settings and PiP window position on re-run / upgrade (idempotency).
          - Handles upgrades while Kodi is running without deleting locked files or touching Addons33.db.
          - Handles fresh installs cleanly and enables JSON-RPC TCP locally without exposing LAN access.
+         - Closes the LAN access that v2.3.0 had opened, checks the add-ons of other authors before unpacking them,
+           and puts Kodi's settings back when the widget is uninstalled.
       2. Runtime add-on migration in kodi\script.ytmusictaskbar.pip\resources\lib\{common,keymap,pip_service}.py:
          - Migrates legacy profile files on first import without clobbering existing new files.
          - Sends Addons.SetAddonEnabled(enabled=False) for script.obrazwobrazie via JSON-RPC.
@@ -198,7 +200,7 @@ try {
 
     $guiText1 = [IO.File]::ReadAllText($gui1)
     Assert-True ($guiText1 -match '<setting id="services\.esenabled">true</setting>') "guisettings.xml enables local JSON-RPC TCP"
-    Assert-True ($guiText1 -match '<setting id="addons\.unknownsources">true</setting>') "guisettings.xml enables unknown sources"
+    Assert-True ($guiText1 -notmatch 'unknownsources') "unknown sources stay off, because our own add-on does not need them"
     Assert-True ($guiText1 -match '<setting id="services\.esallinterfaces">false</setting>') "guisettings.xml does NOT expose JSON-RPC to LAN"
     Assert-True ($guiText1 -match '<setting id="lookandfeel\.skin">skin\.estuary</setting>') "guisettings.xml preserves unrelated Kodi settings"
 
@@ -290,6 +292,164 @@ try {
     & $installer @silent -KodiAppData $k6 | Out-Null
     $rows6 = Get-AddonsDbRows (Join-Path $k6 "userdata\Database\Addons33.db")
     Assert-Eq "$($rows6.Count) $($rows6[0].addonID) $($rows6[0].enabled) $(Test-Path (Join-Path $k6 'addons\script.obrazwobrazie'))" "1 script.ytmusictaskbar.pip 1 False" "silent update still moves the old add-on to its new name"
+
+    # A Kodi folder with our add-on, Elementum, the settings of now, and the backup that was made before we changed them
+    function New-KodiFolder([string]$Name, [string]$Now, [string]$Before) {
+        $root = Join-Path $tmp $Name
+        $own = "script.ytmusictaskbar.pip"
+        foreach ($file in "addons\$own\addon.xml", "addons\plugin.video.elementum\addon.xml", "userdata\addon_data\$own\settings.xml", "userdata\keymaps\ytmusictaskbar_pip.xml", "userdata\keymaps\mine.xml") {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent "$root\$file") | Out-Null
+            [IO.File]::WriteAllText("$root\$file", "x")
+        }
+        foreach ($set in @("guisettings.xml", $Now), @("guisettings.xml.ytm.bak", $Before)) {
+            if (-not $set[1]) { continue }
+            $lines = $set[1] -split " " | ForEach-Object { "    <setting id=`"$(($_ -split '=')[0])`">$(($_ -split '=')[1])</setting>" }
+            [IO.File]::WriteAllText("$root\userdata\$($set[0])", "<settings version=`"2`">`r`n$($lines -join "`r`n")`r`n</settings>`r`n")
+        }
+        return $root
+    }
+    function Get-Settings([string]$Root, [string]$File = "guisettings.xml") {
+        $xml = [xml][IO.File]::ReadAllText("$Root\userdata\$File")
+        return @($xml.settings.setting | ForEach-Object { "$($_.id)=$($_.InnerText)" }) -join " "
+    }
+    # Answers like a running Kodi, which also sends news about other things, and writes down what it was asked
+    Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Net; using System.Net.Sockets; using System.Text; using System.Threading;
+public class FakeKodi {
+    readonly TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+    public readonly List<string> Asked = new List<string>();
+    public int Port;
+    public FakeKodi() {
+        listener.Start();
+        Port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        new Thread(Run) { IsBackground = true }.Start();
+    }
+    void Run() {
+        try {
+            while (true) using (TcpClient client = listener.AcceptTcpClient()) {
+                byte[] buffer = new byte[4096];
+                string text = Encoding.UTF8.GetString(buffer, 0, client.GetStream().Read(buffer, 0, buffer.Length));
+                lock (Asked) Asked.Add(text);
+                foreach (string part in new[] { "{\"jsonrpc\":\"2.0\",\"method\":\"System.OnWake\"}", "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":" + (text.Contains("SetAddonEnabled") ? "\"OK\"" : "true") + "}" }) {
+                    byte[] answer = Encoding.UTF8.GetBytes(part);
+                    client.GetStream().Write(answer, 0, answer.Length);
+                    Thread.Sleep(50);
+                }
+            }
+        } catch { } // Stop was called
+    }
+    public void Stop() { listener.Stop(); }
+}
+'@
+    function Get-Asked($Kodi) {
+        $asked = $Kodi.Asked | ForEach-Object { $r = $_ | ConvertFrom-Json; "$($r.method):$($r.params.setting)$($r.params.addonid)=$($r.params.value)$($r.params.enabled)" }
+        $Kodi.Asked.Clear()
+        return $asked -join " "
+    }
+
+    # =========================================================================
+    Write-Host "=== v2.3.0 had opened Kodi's remote control to the whole network ==="
+    # =========================================================================
+    $before = "services.esenabled=true services.esallinterfaces=false addons.unknownsources=false"
+    $opened = "services.esenabled=true services.esallinterfaces=true addons.unknownsources=true"
+    $closed = "services.esenabled=true services.esallinterfaces=false addons.unknownsources=true"
+    $k7 = New-KodiFolder "case7_open_to_network" $opened $before
+    & $installer @silent -KodiAppData $k7 | Out-Null
+    Assert-Eq (Get-Settings $k7) $closed "the update closes it, and changes nothing else"
+    [IO.File]::WriteAllText("$k7\userdata\guisettings.xml", [IO.File]::ReadAllText("$k7\userdata\guisettings.xml").Replace('esallinterfaces">false', 'esallinterfaces">true'))
+    & $installer @silent -KodiAppData $k7 | Out-Null
+    Assert-Eq (Get-Settings $k7) $opened "when the user opens it again, the next update leaves it open"
+    $k7own = New-KodiFolder "case7_own_choice" $opened "services.esenabled=true services.esallinterfaces=true addons.unknownsources=false"
+    & $installer @silent -KodiAppData $k7own | Out-Null
+    Assert-Eq (Get-Settings $k7own) $opened "it stays open for those who had opened it themselves before"
+
+    $mockState.kodiRunning = $true
+    $k7run = New-KodiFolder "case7_running" $opened $before
+    & $installer @silent -KodiAppData $k7run -KodiPort 1 | Out-Null
+    Assert-Eq (Get-Settings $k7run "guisettings.xml.ytm.bak") $before "a running Kodi that does not answer: the next update tries again"
+    $fake = New-Object FakeKodi
+    & $installer @silent -KodiAppData $k7run -KodiPort $fake.Port | Out-Null
+    Assert-Eq (Get-Asked $fake) "Settings.SetSettingValue:services.esallinterfaces=False" "a running Kodi is asked to close it"
+    & $installer @silent -KodiAppData $k7run -KodiPort $fake.Port | Out-Null
+    Assert-Eq "$(Get-Asked $fake)|$(Get-Settings $k7run)" "|$opened" "only once, and its file is left to Kodi"
+    $mockState.kodiRunning = $false
+
+    # =========================================================================
+    Write-Host "=== Add-ons of other authors ==="
+    # =========================================================================
+    $table = [regex]::Matches([IO.File]::ReadAllText($installer), '(?s)Id\s+= "([^"]+)"\s+Url\s+= "([^"]+)"\s+Sha256 = "([^"]+)"')
+    Assert-Eq $table.Count 4 "the installer lists four of them"
+    $loose = @($table | Where-Object { $_.Groups[2].Value -notmatch '^https://(github\.com|mirrors\.kodi\.tv)/\S+/\S*-\d+\.\d+\.\d+(\.windows_x64)?\.zip$' -or $_.Groups[3].Value -notmatch '^[0-9a-f]{64}$' })
+    Assert-Eq $loose.Count 0 "each with the address of one version and its SHA-256"
+
+    # The installer with the checksums of made-up archives, which this function "downloads"
+    $archives = @{}
+    $asked = New-Object System.Collections.Generic.List[string]
+    function Invoke-WebRequest {
+        [CmdletBinding()] param($Uri, $OutFile, $UserAgent, [switch]$UseBasicParsing, $TimeoutSec)
+        $asked.Add($Uri)
+        [IO.File]::WriteAllBytes($OutFile, $archives[$Uri])
+    }
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $testInstaller = [IO.File]::ReadAllText($installer)
+    foreach ($one in $table) {
+        $id = $one.Groups[1].Value
+        $inside = if ($id -eq "script.elementum.burst") { "script.other" } else { $id } # one archive holds another add-on
+        New-Item -ItemType Directory -Force -Path "$tmp\zip\$id\$id\lib" | Out-Null
+        [IO.File]::WriteAllText("$tmp\zip\$id\$id\addon.xml", "<?xml version=`"1.0`" encoding=`"UTF-8`"?>`n<addon id=`"$inside`" version=`"1.0`"/>")
+        [IO.File]::WriteAllText("$tmp\zip\$id\$id\lib\main.py", "pass")
+        [IO.Compression.ZipFile]::CreateFromDirectory("$tmp\zip\$id", "$tmp\zip\$id.zip")
+        $zip = [IO.File]::ReadAllBytes("$tmp\zip\$id.zip")
+        $testInstaller = $testInstaller.Replace($one.Groups[3].Value, [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($zip)).Replace("-", "").ToLowerInvariant())
+        if ($id -eq "plugin.video.themoviedb.helper") { $zip += [byte]0 } # one was changed on the server
+        $archives[$one.Groups[2].Value] = $zip
+    }
+    $testScript = Join-Path $tmp "install_kodi_stack.ps1"
+    [IO.File]::WriteAllText($testScript, $testInstaller, (New-Object Text.UTF8Encoding($true)))
+    $k8 = Join-Path $tmp "case8_elementum"
+    New-AddonsDb -DbPath "$k8\userdata\Database\Addons33.db" -Entries @($table | ForEach-Object { "$($_.Groups[1].Value):0" })
+    $said = & $testScript -InstallPiP -InstallElementum -KodiPayloadDir $kodiPayload -KodiAppData $k8 -NodeExe $NodeExe | Out-String
+    Assert-Eq (@(Get-ChildItem "$k8\addons" | ForEach-Object { $_.Name }) -join " ") "plugin.video.elementum repository.elementumorg script.ytmusictaskbar.pip" "only archives with the right checksum and the right add-on inside get into Kodi"
+    Assert-Eq "$(Test-Path "$k8\addons\plugin.video.elementum\lib\main.py") $($said -match 'themoviedb\.helper: this is not the file that was checked') $($said -match 'burst: the archive holds another add-on')" "True True True" "and the log says why the others did not"
+    Assert-Eq (@(Get-AddonsDbRows "$k8\userdata\Database\Addons33.db" | ForEach-Object { $_ } | Where-Object { [int]$_.enabled } | ForEach-Object { $_.addonID }) -join " ") "plugin.video.elementum repository.elementumorg" "only those that were installed are enabled"
+    Assert-True ((Get-Settings $k8) -match "addons\.unknownsources=true") "Kodi may update them: unknown sources are on"
+    Assert-Eq "$(@(Get-ChildItem $env:TEMP -Filter "ytm_kodi_*_ext_*").Count) $(@(Get-ChildItem $env:TEMP -Filter "ytm_kodi_*.zip").Count)" "0 0" "the downloads are cleaned up"
+    $asked.Clear()
+    [IO.File]::WriteAllText("$k8\addons\plugin.video.elementum\addon.xml", "newer")
+    & $testScript -InstallPiP -InstallElementum -KodiPayloadDir $kodiPayload -KodiAppData $k8 -NodeExe $NodeExe | Out-Null
+    Assert-Eq "$([IO.File]::ReadAllText("$k8\addons\plugin.video.elementum\addon.xml")) $($asked.Count)" "newer 2" "what is already there is neither downloaded again nor replaced"
+    Remove-Item Function:\Invoke-WebRequest
+
+    # =========================================================================
+    Write-Host "=== Uninstalling ==="
+    # =========================================================================
+    function Get-Own([string]$Root) {
+        return @("addons\script.ytmusictaskbar.pip", "userdata\addon_data\script.ytmusictaskbar.pip", "userdata\keymaps\ytmusictaskbar_pip.xml", "userdata\guisettings.xml.ytm.bak" | Where-Object { Test-Path "$Root\$_" }) -join " "
+    }
+    $k9 = New-KodiFolder "case9_uninstall" "services.esenabled=true addons.unknownsources=true lookandfeel.skin=skin.estuary" "services.esenabled=false addons.unknownsources=false lookandfeel.skin=skin.other"
+    & $installer -Uninstall -KodiAppData $k9 | Out-Null
+    Assert-Eq "$LASTEXITCODE $(Get-Settings $k9)" "0 services.esenabled=false addons.unknownsources=false lookandfeel.skin=skin.estuary" "both settings are as they were before the widget, the others stay"
+    Assert-Eq "$(Get-Own $k9)|$(Test-Path "$k9\addons\plugin.video.elementum\addon.xml") $(Test-Path "$k9\userdata\keymaps\mine.xml")" "|True True" "our add-on is gone with its data and keys, and nothing else"
+
+    $k9new = New-KodiFolder "case9_no_backup" "services.esenabled=true addons.unknownsources=true"
+    & $installer -Uninstall -KodiAppData $k9new | Out-Null
+    Assert-Eq (Get-Settings $k9new) "services.esenabled=true addons.unknownsources=false" "without a backup Kodi gets the values that it comes with"
+
+    $k9none = New-KodiFolder "case9_not_ours" "services.esenabled=true addons.unknownsources=true"
+    Remove-Item -Recurse -Force "$k9none\addons\script.ytmusictaskbar.pip", "$k9none\userdata\addon_data", "$k9none\userdata\keymaps\ytmusictaskbar_pip.xml"
+    & $installer -Uninstall -KodiAppData $k9none | Out-Null
+    Assert-Eq (Get-Settings $k9none) "services.esenabled=true addons.unknownsources=true" "a Kodi that the widget did not set up is left alone"
+    & $installer -Uninstall -KodiAppData (Join-Path $tmp "case9_no_kodi") | Out-Null
+    Assert-Eq "$LASTEXITCODE $(Test-Path (Join-Path $tmp "case9_no_kodi"))" "0 False" "no Kodi, nothing to do"
+
+    $mockState.kodiRunning = $true
+    $k9run = New-KodiFolder "case9_running" "services.esenabled=true services.esallinterfaces=true addons.unknownsources=true" "services.esenabled=false services.esallinterfaces=false addons.unknownsources=false"
+    & $installer -Uninstall -KodiAppData $k9run -KodiPort $fake.Port | Out-Null
+    $mockState.kodiRunning = $false
+    Assert-Eq (Get-Asked $fake) ("Addons.SetAddonEnabled:script.ytmusictaskbar.pip=False Settings.SetSettingValue:services.esallinterfaces=False " +
+        "Settings.SetSettingValue:addons.unknownsources=False Settings.SetSettingValue:services.esenabled=False") "a running Kodi stops our add-on and changes its settings itself, the remote control last"
+    Assert-Eq (Get-Own $k9run) "" "and our files are gone"
+    $fake.Stop()
 
     # =========================================================================
     Write-Host "=== 5. Kodi Python runtime migration (common.py, keymap.py, pip_service.py) ==="
@@ -525,7 +685,7 @@ finally:
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        $pyOut = & $PythonExe $pyFile $addonSrc 2>&1
+        $pyOut = & $PythonExe -B $pyFile $addonSrc 2>&1
         $pyExit = $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prevEap

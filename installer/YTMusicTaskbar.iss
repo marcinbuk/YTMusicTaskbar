@@ -39,9 +39,18 @@
   #define ExtStoreUrl "https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak"
 #endif
 
+; The WebNowPlaying plugin belongs to somebody else: only this very file goes into Setup (see its README.md)
+#define WnpDll "third_party\WebNowPlaying\WebNowPlaying.dll"
+#define WnpSha256 "a7d40b40ace888c338cd5ada2daf0841ea4fb74e84e93b5ad481aef006bf9765"
+#if GetSHA256OfFile(AddBackslash(SourcePath) + WnpDll) != WnpSha256
+  #error WebNowPlaying.dll is missing or is not the file with the checksum in WnpSha256
+#endif
+
 #define MyAppName "YTMusicTaskbar"
 #define MyAppPublisher "marcinbuk"
 #define MyAppURL "https://github.com/marcinbuk/YTMusicTaskbar"
+; Programs of Windows always with their full path: without it, a file of the same name next to Setup would be started
+#define PowerShell "{sys}\WindowsPowerShell\v1.0\powershell.exe"
 
 [Setup]
 AppId={{9B4E2C8A-6E54-4B73-9C4D-7F9A6A1E3D21}
@@ -56,8 +65,8 @@ DefaultDirName={localappdata}\{#MyAppName}
 DisableDirPage=yes
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; Only for the current user: all files go to folders that every program of this user can change, so nothing of it may run as administrator
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\dist
@@ -77,11 +86,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 english.CompCore=Rainmeter taskbar widget, bridge and plugins (required)
 english.CompDeps=Automatically install missing prerequisites via winget (Rainmeter, Node.js, YouTube Music)
-english.CompPear=Set up Pear Desktop for background playback, playlists, and shuffle
+english.CompPear=Set up Pear Desktop for background playback, playlists, and shuffle (turns off its own updates, which would undo this)
 english.CompAutostart=Start the background bridge when Windows starts
-english.CompKodi=Kodi + Picture-in-Picture (PiP) addon and taskbar integration (installs Kodi if missing)
-english.CompElementum=Elementum + Elementum Burst + TMDb Helper + Elementum player for Kodi
+english.CompKodi=Kodi + Picture-in-Picture (PiP) add-on and taskbar controls (installs Kodi if missing; programs on this PC can then control Kodi without a password)
+english.CompElementum=Elementum + Elementum Burst + TMDb Helper + Elementum player for Kodi (add-ons by other authors; allows unknown sources in Kodi)
 english.CompHotkeys=Enable Page Up / Page Down media keys in games running as administrator (requires UAC)
+english.StartedAsAdmin=Setup was started as administrator. YTMusicTaskbar does not need this, and all programs that Setup starts would run as administrator too.%n%nIt is better to close Setup and start it with a normal double-click. Continue anyway?
 english.StatusConfig=Setting up prerequisites, cover-art wallpaper, Pear Desktop, the bridge, and Rainmeter...
 english.RunExtSetup=Install YTMusicTaskbar Bridge from the Chrome Web Store (optional)
 english.RunExtStore=Get YTMusicTaskbar Bridge from the Chrome Web Store
@@ -137,6 +147,7 @@ Type: files; Name: "{userprograms}\{#MyAppName}\Rozszerzenie przeglądarki.lnk"
 Type: files; Name: "{userprograms}\{#MyAppName}\Odinstaluj {#MyAppName}.lnk"
 ; Plugins get a new file name with every change because Rainmeter locks loaded DLLs.
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMWall7.dll"
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMWall8.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\TaskbarTop6.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMKeySkip.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue22.dll"
@@ -144,6 +155,7 @@ Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue23.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue24.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue25.dll"
 Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue26.dll"
+Type: files; Name: "{userappdata}\Rainmeter\Plugins\YTMQueue27.dll"
 ; Copies set aside by SetRunningHotkeysAside
 Type: files; Name: "{userappdata}\Rainmeter\YTMHotkeys.exe.old*"
 
@@ -156,6 +168,9 @@ Type: files; Name: "{userappdata}\Rainmeter\ytm_lyrics_now.txt"
 Type: filesandordirs; Name: "{userappdata}\Rainmeter\ytm_kodi_cache"
 Type: files; Name: "{userappdata}\Rainmeter\ytm_*.json*"
 Type: files; Name: "{userappdata}\Rainmeter\ytm_pear_bridge.log*"
+Type: files; Name: "{userappdata}\Rainmeter\ytm_kodi_pip_*.txt"
+Type: files; Name: "{userappdata}\Rainmeter\ytm_dev_extensions.txt"
+Type: files; Name: "{userappdata}\Rainmeter\.bridge_token*"
 Type: filesandordirs; Name: "{app}\logs"
 Type: files; Name: "{app}\update_skip.txt"
 Type: files; Name: "{userappdata}\Rainmeter\YTMHotkeys.exe.old*"
@@ -167,7 +182,7 @@ Source: "..\skin\@Resources\Settings.inc"; DestDir: "{code:SkinDir}\@Resources";
 Source: "..\skin\@Resources\Local.inc"; DestDir: "{code:SkinDir}\@Resources"; Flags: onlyifdoesntexist
 
 ; Bridge scripts, Pear Desktop ASAR patcher, wallpaper helper, auto-updater, bug reporter, and launchers
-Source: "..\bridge\*"; DestDir: "{userappdata}\Rainmeter"; Excludes: "*.log,*.bak,*.tmp,ytm_history.json,ytm_kodi_history.json,ytm_startup_state.json,ytm_extras_state.json,ytm_lyrics_now.txt,YTMHotkeys.exe"; Flags: ignoreversion
+Source: "..\bridge\*"; DestDir: "{userappdata}\Rainmeter"; Excludes: "*.log,*.bak,*.tmp,.bridge_token*,ytm_history.json,ytm_kodi_history.json,ytm_startup_state.json,ytm_extras_state.json,ytm_lyrics_now.txt,YTMHotkeys.exe"; Flags: ignoreversion
 ; The helper for games running as administrator has these rights itself, so Setup can neither stop nor overwrite it
 Source: "..\bridge\YTMHotkeys.exe"; DestDir: "{userappdata}\Rainmeter"; BeforeInstall: SetRunningHotkeysAside; Flags: ignoreversion
 Source: "..\version.json"; DestDir: "{userappdata}\Rainmeter"; Flags: ignoreversion
@@ -176,17 +191,16 @@ Source: "..\version.json"; DestDir: "{app}"; Flags: ignoreversion
 ; Custom Rainmeter 64-bit plugins
 Source: "..\plugins\*.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"; Flags: ignoreversion
 
-; Bundled WebNowPlaying.dll (MIT-licensed Rainmeter adapter fetched during build). Other skins use it too: a newer one
-; is not replaced, and the uninstaller leaves it (see CurUninstallStepChanged).
-#if FileExists("vendor\WebNowPlaying.dll")
-Source: "vendor\WebNowPlaying.dll"; DestDir: "{userappdata}\Rainmeter\Plugins"
-#endif
+; WebNowPlaying.dll (MIT licence). Other skins use it too: a newer one is not replaced, and the uninstaller leaves it
+; (see CurUninstallStepChanged).
+Source: "{#WnpDll}"; DestDir: "{userappdata}\Rainmeter\Plugins"
+Source: "third_party\WebNowPlaying\LICENSE.txt"; DestDir: "{app}"; DestName: "LICENSE-WebNowPlaying.txt"; Flags: ignoreversion
 
 ; Standalone publishable browser extension (kept locally for easy unpacked install / offline fallback)
 Source: "..\extension\ytmusic-taskbar-bridge\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Bundled Kodi Picture-in-Picture addon & TMDb Helper Elementum player (kept available for one-click Kodi setup anytime)
-Source: "..\kodi\*"; DestDir: "{app}\kodi"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\kodi\*"; DestDir: "{app}\kodi"; Excludes: "__pycache__"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; Installer scripts, icons & documentation
 Source: "post_install.ps1"; DestDir: "{app}"; Flags: ignoreversion
@@ -200,16 +214,16 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\{#MyAppName}\{cm:StartRefresh}"; Filename: "{userappdata}\Rainmeter\RestartBridgeAndWidget.cmd"; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\{cm:StartUpdates}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\{cm:StartReport}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\{cm:StartKodi}"; Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"
-Name: "{userprograms}\{#MyAppName}\{cm:StartWidgetSettings}"; Filename: "notepad.exe"; Parameters: """{code:SkinDir}\@Resources\Settings.inc"""
+Name: "{userprograms}\{#MyAppName}\{cm:StartUpdates}"; Filename: "{#PowerShell}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_updater.ps1"" -Mode Manual"; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartReport}"; Filename: "{#PowerShell}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{userappdata}\Rainmeter\ytm_report_bug.ps1"""; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartKodi}"; Filename: "{#PowerShell}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\install_kodi_stack.ps1"" -InstallKodiApp -InstallPiP -InstallElementum -KodiPayloadDir ""{app}\kodi"""; IconFilename: "{app}\ytmusic-taskbar.ico"
+Name: "{userprograms}\{#MyAppName}\{cm:StartWidgetSettings}"; Filename: "{sys}\notepad.exe"; Parameters: """{code:SkinDir}\@Resources\Settings.inc"""
 Name: "{userprograms}\{#MyAppName}\{cm:StartExtension}"; Filename: "{app}\extension_setup.html"; IconFilename: "{app}\ytmusic-taskbar.ico"
 Name: "{userprograms}\{#MyAppName}\{cm:StartUninstall}"; Filename: "{uninstallexe}"
 
 [Run]
 ; Main post-install setup (winget deps, wallpaper mode, WebNowPlaying.dll check, Pear patch, autostart, Kodi, launch Rainmeter + widget)
-Filename: "powershell.exe"; Parameters: "{code:GetPostInstallArgs}"; StatusMsg: "{cm:StatusConfig}"; Flags: runhidden waituntilterminated
+Filename: "{#PowerShell}"; Parameters: "{code:GetPostInstallArgs}"; StatusMsg: "{cm:StatusConfig}"; Flags: runhidden waituntilterminated
 
 ; Optional finish-page actions
 #if ExtStoreUrl != ""
@@ -217,10 +231,10 @@ Filename: "{#ExtStoreUrl}"; Description: "{cm:RunExtStore}"; Flags: shellexec po
 #else
 Filename: "{app}\extension_setup.html"; Description: "{cm:RunExtSetup}"; Flags: shellexec postinstall skipifsilent
 #endif
-Filename: "notepad.exe"; Parameters: """{code:SkinDir}\@Resources\Settings.inc"""; Description: "{cm:RunSettings}"; Flags: postinstall skipifsilent unchecked
+Filename: "{sys}\notepad.exe"; Parameters: """{code:SkinDir}\@Resources\Settings.inc"""; Description: "{cm:RunSettings}"; Flags: postinstall skipifsilent unchecked
 
 [UninstallRun]
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\uninstall_cleanup.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "YTMusicTaskbarCleanup"
+Filename: "{#PowerShell}"; Parameters: "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File ""{app}\uninstall_cleanup.ps1"""; Flags: runhidden waituntilterminated; RunOnceId: "YTMusicTaskbarCleanup"
 
 [Code]
 var
@@ -228,11 +242,30 @@ var
   WallModeCombo: TNewComboBox;
   RainmeterWasOpen, PearWasOpen: Boolean;
 
+// Up to v2.5.1 Setup could also install "for all users". What it saved about that is in HKLM, where Setup itself no longer looks.
+function AllUsersValue(const Name: String): String;
+begin
+  if not RegQueryStringValue(HKLM64, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{9B4E2C8A-6E54-4B73-9C4D-7F9A6A1E3D21}_is1', Name, Result) then
+    Result := '';
+end;
+
 // An update that ytm_updater.ps1 has started. Nobody sees the pages with the options, so nobody has chosen anything:
 // what was removed or turned off since the installation has to stay that way.
 function IsSilentUpdate(): Boolean;
 begin
-  Result := WizardSilent() and (WizardForm.PrevAppDir <> '');
+  Result := WizardSilent() and ((WizardForm.PrevAppDir <> '') or (AllUsersValue('Inno Setup: App Path') <> ''));
+end;
+
+// Everything that Setup starts gets its rights, also Rainmeter and the bridge, whose files every program can change.
+// Nothing can be done about it where Windows never asks for permission (UAC is off).
+function InitializeSetup(): Boolean;
+var
+  Uac: Cardinal;
+begin
+  Result := True;
+  if WizardSilent() or not IsAdmin() then Exit;
+  if not RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System', 'EnableLUA', Uac) or (Uac = 0) then Exit;
+  Result := (MsgBox(CustomMessage('StartedAsAdmin'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES);
 end;
 
 // Returns False only when Windows found no such program running
@@ -240,7 +273,7 @@ function CloseProgram(const Exe: String): Boolean;
 var
   ResultCode: Integer;
 begin
-  Exec('taskkill.exe', '/IM "' + Exe + '" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM "' + Exe + '" /F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := (ResultCode <> 128);
 end;
 
@@ -389,7 +422,7 @@ procedure InitializeWizard();
 var
   I: Integer;
   HasKodi: Boolean;
-  ModeVal: String;
+  ModeVal, Components: String;
   LblMode, LblHint: TNewStaticText;
 begin
   // First install: check Kodi components only when Kodi is already installed on this PC.
@@ -405,6 +438,12 @@ begin
         WizardForm.ComponentsList.Checked[I] := HasKodi;
       end;
     end;
+    // Setup remembers these only for its own kind of installation
+    Components := AllUsersValue('Inno Setup: Deselected Components');
+    StringChangeEx(Components, ',', ',!', True);
+    if Components <> '' then Components := ',!' + Components;
+    if AllUsersValue('Inno Setup: Selected Components') <> '' then
+      WizardSelectComponents(AllUsersValue('Inno Setup: Selected Components') + Components);
   end;
 
   ModeVal := ReadExistingWallpaperMode();
@@ -461,7 +500,7 @@ begin
   CloseProgram('YTMHotkeys.exe');
   PearWasOpen := CloseProgram('YouTube Music.exe');
   if CloseProgram('Pear Desktop.exe') then PearWasOpen := True;
-  Exec('powershell.exe', '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''node.exe'' -and $_.CommandLine -like ''*ytm_pear_bridge.mjs*'' } | Stop-Process -Force -ErrorAction SilentlyContinue"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Exec(ExpandConstant('{#PowerShell}'), '-NoProfile -WindowStyle Hidden -Command "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq ''node.exe'' -and $_.CommandLine -like ''*ytm_pear_bridge.mjs*'' } | Stop-Process -Force -ErrorAction SilentlyContinue"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Sleep(900);
 end;
 
@@ -500,17 +539,19 @@ begin
   Result := Args;
 end;
 
-// The helper for games that run as administrator has these rights itself, so removing it takes them too
+// The helper for games that run as administrator has these rights itself, so removing it takes them too. Windows asks for
+// them even when the uninstaller is silent: otherwise a task that starts as administrator would stay here for good.
 procedure RemoveAdminHelper();
 var
   ResultCode: Integer;
 begin
-  if UninstallSilent() then Exit;
-  if not Exec('schtasks.exe', '/Query /TN "YTMusicHotkeysAdmin"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
+  if not Exec(ExpandConstant('{sys}\schtasks.exe'), '/Query /TN "YTMusicHotkeysAdmin"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then Exit;
   if ResultCode <> 0 then Exit;
-  MsgBox(CustomMessage('UninstHotkeys'), mbInformation, MB_OK);
-  if not ShellExec('runas', ExpandConstant('{userappdata}\Rainmeter\DisableAdminGameHotkeys.cmd'), '', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    MsgBox(CustomMessage('UninstHotkeysKept'), mbInformation, MB_OK);
+  SuppressibleMsgBox(CustomMessage('UninstHotkeys'), mbInformation, MB_OK, IDOK);
+  if Exec(ExpandConstant('{#PowerShell}'), '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + ExpandConstant('{userappdata}\Rainmeter\AdminGameHotkeys.ps1') + '" -Disable', '',
+    SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0) then Exit;
+  Log('The task YTMusicHotkeysAdmin is still there.');
+  SuppressibleMsgBox(CustomMessage('UninstHotkeysKept'), mbError, MB_OK, IDOK);
 end;
 
 // Rainmeter.ini has a section for every skin, with Active=1 or higher while the skin is shown. It also names skins

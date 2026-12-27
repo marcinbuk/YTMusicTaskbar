@@ -3,11 +3,13 @@
 .SYNOPSIS
     Clean uninstaller helper for YTMusicTaskbar.
     Stops background bridge/hotkeys, deactivates the Rainmeter skin and closes Rainmeter, removes the startup
-    shortcut, and restores original Pear Desktop app.asar from app.asar.orig backup.
+    shortcut, restores original Pear Desktop app.asar from app.asar.orig backup, and takes the PiP add-on out of Kodi.
+    The helper for games that run as administrator is removed by the uninstaller itself (AdminGameHotkeys.ps1 -Disable).
 #>
 param(
     [string]$RainmeterAppData = "$env:APPDATA\Rainmeter",
     [string]$StartupDir = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Startup",
+    [string]$KodiAppData = "$env:APPDATA\Kodi",
     [switch]$DryRun
 )
 
@@ -62,13 +64,16 @@ if ($nodeExe -and (Test-Path $patcher) -and -not $DryRun) {
     & $nodeExe $patcher --restore 2>$null
 }
 
-# 4. Remove Startup shortcut & optional Admin Hotkeys scheduled task
+# 4. Remove the PiP add-on from Kodi and put Kodi's settings back
+$kodiInstaller = Join-Path $PSScriptRoot "install_kodi_stack.ps1"
+if ((Test-Path $kodiInstaller) -and -not $DryRun) {
+    & $kodiInstaller -Uninstall -KodiAppData $KodiAppData
+}
+
+# 5. Remove Startup shortcut
 $startupVbs = Join-Path $StartupDir "YTMusicPearBridge.vbs"
 if ((Test-Path $startupVbs) -and -not $DryRun) {
     Remove-Item -Path $startupVbs -Force -ErrorAction SilentlyContinue
-}
-if (-not $DryRun) {
-    schtasks.exe /Delete /TN "YTMusicHotkeysAdmin" /F 2>$null | Out-Null
 }
 
 exit 0

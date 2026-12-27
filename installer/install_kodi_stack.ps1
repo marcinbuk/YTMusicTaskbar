@@ -6,11 +6,15 @@
       - Installs custom Kodi Picture-in-Picture addon (script.ytmusictaskbar.pip)
       - Enables Kodi JSON-RPC TCP (127.0.0.1:9090) in guisettings.xml
       - Optionally downloads & installs official upstream Elementum (windows_x64),
-        Elementum Burst, ElementumOrg repository, TMDb Helper, and our elementum.json player
+        Elementum Burst, ElementumOrg repository, TMDb Helper, and our elementum.json player:
+        only the versions listed below, checked with their SHA-256
       - Enables installed addons in Kodi's Addons33.db (via Node.js built-in sqlite)
 .PARAMETER Update
     A silent update of the widget: refresh our own files where they are still installed, and leave Kodi's settings,
     removed or disabled add-ons, and the add-ons that Kodi updates itself alone.
+.PARAMETER Uninstall
+    Take the PiP add-on out of Kodi and put back the settings that this script has changed. Kodi itself and the
+    add-ons of other authors stay.
 #>
 param(
     [switch]$InstallKodiApp,
@@ -20,12 +24,42 @@ param(
     [string]$KodiAppData = "$env:APPDATA\Kodi",
     [string]$NodeExe = "",
     [string]$LogFile = "",
+    [int]$KodiPort = 9090,
     [switch]$Update,
+    [switch]$Uninstall,
     [switch]$DryRun
 )
 
 $ErrorActionPreference = "Continue"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+
+# Add-ons of other authors, in the versions that were tried with the widget. Kodi updates them itself later.
+# For new versions: GitHub shows the SHA-256 of every file of a release, Kodi's server gives it for the address with "?sha256".
+$upstreamAddons = @(
+    @{
+        Id     = "repository.elementumorg"
+        Url    = "https://github.com/ElementumOrg/repository.elementumorg/releases/download/v0.0.9/repository.elementumorg-0.0.9.zip"
+        Sha256 = "3e2103a64b8c689b93ab95d25a2014e9a0f063559b2311c0a55fbf50b4224c14"
+    },
+    @{
+        Id     = "plugin.video.elementum"
+        Url    = "https://github.com/elgatito/plugin.video.elementum/releases/download/v0.1.119/plugin.video.elementum-0.1.119.windows_x64.zip"
+        Sha256 = "e87357f63d08ff8e39c6e6f8555dea72d475e8bd6c5cf4e242f9a0d052f7bdd2"
+    },
+    @{
+        Id     = "script.elementum.burst"
+        Url    = "https://github.com/elgatito/script.elementum.burst/releases/download/v0.0.104/script.elementum.burst-0.0.104.zip"
+        Sha256 = "19322df655028668fae10540ed53501cc9a93672949a7c60b3114c61409f5598"
+    },
+    @{
+        Id     = "plugin.video.themoviedb.helper"
+        Url    = "https://mirrors.kodi.tv/addons/omega/plugin.video.themoviedb.helper/plugin.video.themoviedb.helper-5.4.16.zip"
+        Sha256 = "3e79b35ff103bf86cb99747dd092e22565af269d571beadab7ab40f86e9238dc"
+    }
+)
+
+# The settings of Kodi that this script has ever changed, with the values that Kodi comes with
+$kodiDefaults = @{ "services.esenabled" = "true"; "addons.unknownsources" = "false"; "services.esallinterfaces" = "false" }
 
 function Write-KLog {
     param([string]$Msg, [string]$Level = "INFO")
@@ -47,7 +81,7 @@ function Find-KodiExe {
 }
 
 function Ensure-GuiSetting {
-    param([string]$GuiPath, [hashtable]$Settings)
+    param([string]$GuiPath, [hashtable]$Settings, [switch]$NoBackup)
     if ($DryRun) {
         Write-KLog "[DryRun] Would ensure guisettings.xml keys: $($Settings.Keys -join ', ')"
         return
@@ -59,13 +93,13 @@ function Ensure-GuiSetting {
         $items = foreach ($k in $Settings.Keys) { "    <setting id=`"$k`">$($Settings[$k])</setting>" }
         $minimal = "<settings version=`"2`">`r`n" + ($items -join "`r`n") + "`r`n</settings>`r`n"
         [System.IO.File]::WriteAllText($GuiPath, $minimal, [System.Text.UTF8Encoding]::new($false))
-        Write-KLog "Created initial guisettings.xml with JSON-RPC TCP enabled."
+        Write-KLog "Created initial guisettings.xml ($($Settings.Keys -join ', '))."
         return
     }
 
     # Backup once before modifying
     $bak = "$GuiPath.ytm.bak"
-    if (-not (Test-Path $bak)) {
+    if (-not $NoBackup -and -not (Test-Path $bak)) {
         Copy-Item -Path $GuiPath -Destination $bak -Force -ErrorAction SilentlyContinue
     }
 
@@ -85,62 +119,79 @@ function Ensure-GuiSetting {
     Write-KLog "Updated guisettings.xml ($($Settings.Keys -join ', '))."
 }
 
-function Install-GitHubKodiAddon {
-    param(
-        [string]$Repo,
-        [string]$AddonId,
-        [string]$AssetRegex,
-        [string]$AddonsDir
-    )
-    $dstDir = Join-Path $AddonsDir $AddonId
-    Write-KLog "Fetching latest release of $AddonId from github.com/$Repo..."
-    if ($DryRun) { return $true }
+function Get-KodiSetting([string]$File, [string]$Id) {
+    if (-not (Test-Path -LiteralPath $File)) { return "" }
+    return [regex]::Match([IO.File]::ReadAllText($File), "<setting\s+id=`"$([regex]::Escape($Id))`"[^>]*>(.*?)</setting>").Groups[1].Value
+}
 
+# A running Kodi writes its settings file anew when it ends, so it has to change them itself
+function Invoke-KodiRpc([string]$Method, [hashtable]$Params) {
+    $client = New-Object Net.Sockets.TcpClient
     try {
-        $hdr = @{ "User-Agent" = "YTMusicTaskbar-KodiInstaller" }
-        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $hdr -TimeoutSec 20
-        $dlUrl = $null
-        if ($AssetRegex -and $rel.assets) {
-            $asset = $rel.assets | Where-Object { $_.name -match $AssetRegex } | Select-Object -First 1
-            if ($asset) { $dlUrl = $asset.browser_download_url }
+        $client.Connect("127.0.0.1", $KodiPort)
+        $stream = $client.GetStream()
+        $stream.ReadTimeout = 5000
+        $request = [Text.Encoding]::UTF8.GetBytes((@{ jsonrpc = "2.0"; id = 1; method = $Method; params = $Params } | ConvertTo-Json -Compress))
+        $stream.Write($request, 0, $request.Length)
+        $buffer = New-Object byte[] 4096
+        $answer = ""
+        while ($answer -notmatch '"id"\s*:\s*1\b') { # Kodi also sends news about other things
+            $n = $stream.Read($buffer, 0, $buffer.Length)
+            if ($n -eq 0) { return $false }
+            $answer += [Text.Encoding]::UTF8.GetString($buffer, 0, $n)
         }
-        if (-not $dlUrl -and $rel.assets) {
-            $asset = $rel.assets | Where-Object { $_.name -match '\.zip$' } | Select-Object -First 1
-            if ($asset) { $dlUrl = $asset.browser_download_url }
-        }
-        if (-not $dlUrl -and $rel.zipball_url) {
-            $dlUrl = $rel.zipball_url
-        }
-        if (-not $dlUrl) {
-            Write-KLog "No downloadable ZIP found for $AddonId ($Repo)." "WARN"
-            return $false
-        }
+        return $answer -match '"result"\s*:\s*(true|"OK")'
+    } catch { return $false } finally { $client.Close() }
+}
 
-        $tmpZip = Join-Path $env:TEMP "ytm_kodi_${AddonId}_$(Get-Random).zip"
-        $tmpExt = Join-Path $env:TEMP "ytm_kodi_${AddonId}_ext_$(Get-Random)"
-        try {
-            Invoke-WebRequest -Uri $dlUrl -OutFile $tmpZip -Headers $hdr -UseBasicParsing -TimeoutSec 90
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            [System.IO.Compression.ZipFile]::ExtractToDirectory($tmpZip, $tmpExt)
-
-            # Locate the directory containing addon.xml
-            $addonXml = Get-ChildItem -Path $tmpExt -Recurse -Filter "addon.xml" -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $addonXml) {
-                Write-KLog "Extracted archive for $AddonId does not contain addon.xml." "WARN"
-                return $false
+# Turns off what was off before this script turned it on: its backup says so, or Kodi's default where there was no file yet
+$kodiRefused = $false
+function Restore-KodiSettings([string[]]$Ids) {
+    foreach ($id in $Ids) {
+        $before = Get-KodiSetting "$guiSettings.ytm.bak" $id
+        if (-not $before) { $before = $kodiDefaults[$id] }
+        if ($before -ne "false") { continue }
+        if ($kodiRunning) {
+            if (Invoke-KodiRpc "Settings.SetSettingValue" @{ setting = $id; value = $false }) {
+                Write-KLog "Turned off $id in Kodi."
+            } else {
+                $script:kodiRefused = $true
+                Write-KLog "Kodi did not turn off $id. It is in Kodi's own settings, under Services or Add-ons." "WARN"
             }
-            $srcRoot = $addonXml.DirectoryName
-            New-Item -ItemType Directory -Force -Path $dstDir | Out-Null
-            Copy-Item -Path (Join-Path $srcRoot "*") -Destination $dstDir -Recurse -Force
-            Write-KLog "Installed $AddonId ($($rel.tag_name)) -> $dstDir"
-            return $true
-        } finally {
-            Remove-Item -Path $tmpZip -Force -ErrorAction SilentlyContinue
-            Remove-Item -Path $tmpExt -Recurse -Force -ErrorAction SilentlyContinue
+        } elseif ((Get-KodiSetting $guiSettings $id) -eq "true") {
+            Ensure-GuiSetting -GuiPath $guiSettings -Settings @{ $id = "false" }
         }
+    }
+}
+
+function Install-UpstreamAddon([hashtable]$Addon, [string]$AddonsDir) {
+    $id = $Addon.Id
+    Write-KLog "Downloading $id from $($Addon.Url)"
+    if ($DryRun) { return }
+
+    $tmpZip = Join-Path $env:TEMP "ytm_kodi_${id}_$(Get-Random).zip"
+    $tmpExt = Join-Path $env:TEMP "ytm_kodi_${id}_ext_$(Get-Random)"
+    try {
+        $ProgressPreference = "SilentlyContinue" # the progress bar of Windows PowerShell makes a download many times slower
+        Invoke-WebRequest -Uri $Addon.Url -OutFile $tmpZip -UserAgent "YTMusicTaskbar-KodiInstaller" -UseBasicParsing -TimeoutSec 300 -ErrorAction Stop
+        $zip = [IO.File]::ReadAllBytes($tmpZip)
+        $sha256 = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($zip)).Replace("-", "")
+        if ($sha256 -ne $Addon.Sha256) { throw "this is not the file that was checked for the widget (its SHA-256 is $sha256)" }
+
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        $archive = New-Object IO.Compression.ZipArchive (New-Object IO.MemoryStream (, $zip))
+        [IO.Compression.ZipFileExtensions]::ExtractToDirectory($archive, $tmpExt)
+        $source = Get-ChildItem -LiteralPath $tmpExt -Directory | Where-Object { Test-Path -LiteralPath "$($_.FullName)\addon.xml" } | Select-Object -First 1
+        if (-not $source -or ([xml][IO.File]::ReadAllText("$($source.FullName)\addon.xml")).addon.id -ne $id) { throw "the archive holds another add-on" }
+        New-Item -ItemType Directory -Force -Path "$AddonsDir\$id" | Out-Null
+        Copy-Item -Path "$($source.FullName)\*" -Destination "$AddonsDir\$id" -Recurse -Force -ErrorAction Stop
+        Write-KLog "Installed $id"
+        $installedAddonIds.Add($id)
     } catch {
-        Write-KLog "Could not install $AddonId from $Repo : $($_.Exception.Message)" "WARN"
-        return $false
+        Write-KLog "Could not install ${id}: $($_.Exception.Message)" "WARN"
+    } finally {
+        Remove-Item -LiteralPath $tmpZip -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $tmpExt -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -209,6 +260,24 @@ function Copy-LegacyKodiAddonProfile {
     Write-KLog "Migrated Kodi add-on profile to $DestinationDir (existing files were kept)."
 }
 
+$addonsDir = Join-Path $KodiAppData "addons"
+$userDataDir = Join-Path $KodiAppData "userdata"
+$guiSettings = Join-Path $userDataDir "guisettings.xml"
+$kodiRunning = [bool](Get-Process -Name "kodi" -ErrorAction SilentlyContinue)
+
+if ($Uninstall) {
+    $own = @("addons\script.ytmusictaskbar.pip", "userdata\addon_data\script.ytmusictaskbar.pip", "userdata\keymaps\ytmusictaskbar_pip.xml", "userdata\guisettings.xml.ytm.bak") |
+        ForEach-Object { Join-Path $KodiAppData $_ } | Where-Object { Test-Path -LiteralPath $_ }
+    if ($own -and -not $DryRun) {
+        if ($kodiRunning) { $null = Invoke-KodiRpc "Addons.SetAddonEnabled" @{ addonid = "script.ytmusictaskbar.pip"; enabled = $false } }
+        # The last one also turns off the way to talk to a running Kodi
+        Restore-KodiSettings "services.esallinterfaces", "addons.unknownsources", "services.esenabled"
+        Remove-Item -LiteralPath $own -Recurse -Force -ErrorAction SilentlyContinue
+        Write-KLog "Removed the PiP add-on from Kodi."
+    }
+    exit 0
+}
+
 # 1. Optionally install Kodi desktop app via winget if not present
 $kodiExe = Find-KodiExe
 if ($InstallKodiApp -and -not $kodiExe) {
@@ -231,8 +300,6 @@ if ($InstallKodiApp -and -not $kodiExe) {
     Write-KLog "Kodi found: $kodiExe"
 }
 
-$addonsDir = Join-Path $KodiAppData "addons"
-$userDataDir = Join-Path $KodiAppData "userdata"
 if (-not $DryRun -and -not $Update) {
     New-Item -ItemType Directory -Force -Path $addonsDir, $userDataDir | Out-Null
 }
@@ -251,7 +318,6 @@ if ($InstallPiP) {
     $legacyAddonDir = Join-Path $addonsDir $legacyAddonId
     $legacyProfileDir = Join-Path (Join-Path $userDataDir "addon_data") $legacyAddonId
     $newProfileDir = Join-Path (Join-Path $userDataDir "addon_data") $addonId
-    $kodiRunning = [bool](Get-Process -Name "kodi" -ErrorAction SilentlyContinue)
     $hasLegacy = Test-Path -LiteralPath $legacyAddonDir
     if ($Update -and -not $hasLegacy -and -not (Test-Path -LiteralPath $dstAddon)) {
         Write-KLog "The PiP add-on is no longer in Kodi; leaving it that way."
@@ -275,35 +341,35 @@ if ($InstallPiP) {
         Write-KLog "$addonId payload not found at $srcAddon" "WARN"
     }
 
-    # Enable Kodi JSON-RPC TCP (127.0.0.1:9090) & Unknown Sources so PiP + taskbar controls work immediately.
-    # services.esallinterfaces is left alone on purpose: it would open this password-less port to the whole
-    # local network, and the bridge only ever connects to 127.0.0.1.
+    # Kodi JSON-RPC TCP (127.0.0.1:9090) is how the taskbar controls Kodi. Kodi has no password for it, so the text of
+    # this component in Setup says so. services.esallinterfaces would open it to the whole local network, and the bridge
+    # only ever connects to 127.0.0.1.
     if (-not $Update) {
-        Ensure-GuiSetting -GuiPath (Join-Path $userDataDir "guisettings.xml") -Settings @{
-            "services.esenabled"    = "true"
-            "addons.unknownsources" = "true"
-        }
+        Ensure-GuiSetting -GuiPath $guiSettings -Settings @{ "services.esenabled" = "true" }
+    }
+    # v2.3.0 did open it to the network. This is taken back once: after that the backup says "true", which means that
+    # the current value is the user's own.
+    $backup = "$guiSettings.ytm.bak"
+    if (-not $DryRun -and (Get-KodiSetting $backup "services.esallinterfaces") -eq "false") {
+        Restore-KodiSettings "services.esallinterfaces"
+        if (-not $kodiRefused) { Ensure-GuiSetting -GuiPath $backup -Settings @{ "services.esallinterfaces" = "true" } -NoBackup }
     }
 }
 
 # 3. Optionally install Elementum + Elementum Burst + ElementumOrg repo + TMDb Helper + elementum.json player
 if ($InstallElementum) {
-    $upstream = @(
-        @{ Repo = "ElementumOrg/repository.elementumorg";        Id = "repository.elementumorg";        Regex = '\.zip$' },
-        @{ Repo = "elgatito/plugin.video.elementum";             Id = "plugin.video.elementum";         Regex = 'windows_x64\.zip$' },
-        @{ Repo = "elgatito/script.elementum.burst";             Id = "script.elementum.burst";         Regex = '\.zip$' },
-        @{ Repo = "jurialmunkey/plugin.video.themoviedb.helper"; Id = "plugin.video.themoviedb.helper"; Regex = '\.zip$' }
-    )
-    if ($Update) { $upstream = @() }
-    foreach ($u in $upstream) {
-        $existing = Join-Path $addonsDir $u.Id
-        if (Test-Path (Join-Path $existing "addon.xml")) {
-            Write-KLog "$($u.Id) is already installed; keeping existing installation."
-            $installedAddonIds.Add($u.Id)
-        } else {
-            if (Install-GitHubKodiAddon -Repo $u.Repo -AddonId $u.Id -AssetRegex $u.Regex -AddonsDir $addonsDir) {
-                $installedAddonIds.Add($u.Id)
+    if (-not $Update) {
+        foreach ($addon in $upstreamAddons) {
+            if (Test-Path (Join-Path $addonsDir "$($addon.Id)\addon.xml")) {
+                Write-KLog "$($addon.Id) is already installed; keeping existing installation."
+                $installedAddonIds.Add($addon.Id)
+            } else {
+                Install-UpstreamAddon $addon $addonsDir
             }
+        }
+        # Without this Kodi does not update add-ons that come from other places than its own server
+        if ($upstreamAddons | Where-Object { $installedAddonIds.Contains($_.Id) }) {
+            Ensure-GuiSetting -GuiPath $guiSettings -Settings @{ "addons.unknownsources" = "true" }
         }
     }
 

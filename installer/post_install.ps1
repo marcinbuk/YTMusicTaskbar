@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
     Post-install configurator for YTMusicTaskbar.
-    Handles missing prerequisites (winget), WebNowPlaying.dll verification,
+    Handles missing prerequisites (winget),
     Pear Desktop app.asar patching & config.json setup, Windows autostart,
     Rainmeter skin activation, and optional Kodi / Admin Hotkeys setup.
 .PARAMETER Update
@@ -35,6 +35,7 @@ param(
 )
 
 $ErrorActionPreference = "Continue"
+$system = [Environment]::SystemDirectory
 $logDir = Join-Path $InstallRoot "logs"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $logFile = Join-Path $logDir "install.log"
@@ -126,54 +127,6 @@ function Invoke-WingetInstall {
     return ($proc.ExitCode -eq 0 -or $proc.ExitCode -eq -1978335189)
 }
 
-function Ensure-WebNowPlayingPlugin {
-    $pluginsDir = Join-Path $RainmeterAppData "Plugins"
-    $targetDll = Join-Path $pluginsDir "WebNowPlaying.dll"
-    $progDll = "$env:ProgramFiles\Rainmeter\Plugins\WebNowPlaying.dll"
-
-    if ((Test-Path $targetDll) -or (Test-Path $progDll)) {
-        Write-Log "WebNowPlaying.dll already present."
-        return $true
-    }
-
-    # Fallback download from official MIT-licensed GitHub release
-    Write-Log "WebNowPlaying.dll not found locally; downloading latest x64 release from GitHub..."
-    if ($DryRun) { return $true }
-    try {
-        New-Item -ItemType Directory -Force -Path $pluginsDir | Out-Null
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/keifufu/WebNowPlaying-Rainmeter/releases/latest" -Headers @{ "User-Agent" = "YTMusicTaskbar-Installer" } -TimeoutSec 20
-        $asset = $rel.assets | Where-Object { $_.name -match "WebNowPlaying.*x64.*\.dll$" -or $_.name -eq "WebNowPlaying.dll" } | Select-Object -First 1
-        if ($asset) {
-            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $targetDll -UseBasicParsing -TimeoutSec 30
-            Write-Log "Downloaded WebNowPlaying.dll ($($asset.name)) to $targetDll"
-            return $true
-        }
-        $rmskinAsset = $rel.assets | Where-Object { $_.name -match "\.rmskin$" } | Select-Object -First 1
-        if ($rmskinAsset) {
-            $tmpRmskin = Join-Path $env:TEMP "WebNowPlaying_dl.rmskin"
-            Invoke-WebRequest -Uri $rmskinAsset.browser_download_url -OutFile $tmpRmskin -UseBasicParsing -TimeoutSec 30
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            $zip = [System.IO.Compression.ZipFile]::OpenRead($tmpRmskin)
-            try {
-                $entry = $zip.Entries | Where-Object { $_.FullName -match "64bit/WebNowPlaying\.dll$" -or $_.Name -eq "WebNowPlaying.dll" } | Select-Object -First 1
-                if ($entry) {
-                    [System.IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $targetDll, $true)
-                    Write-Log "Extracted WebNowPlaying.dll from $($rmskinAsset.name) to $targetDll"
-                    return $true
-                }
-            } finally {
-                $zip.Dispose()
-                Remove-Item -Path $tmpRmskin -Force -ErrorAction SilentlyContinue
-            }
-        }
-        Write-Log "Could not locate x64 WebNowPlaying.dll in WebNowPlaying-Rainmeter latest release." "WARN"
-    } catch {
-        Write-Log "Failed to download WebNowPlaying.dll: $($_.Exception.Message)" "WARN"
-    }
-    return $false
-}
-
 function Stop-RunningProcesses {
     if ($DryRun -or $SkipStopProcesses) {
         Write-Log "[Skip] Skipping Stop-RunningProcesses."
@@ -212,7 +165,30 @@ function Test-WidgetClosed {
 Write-Log "=== YTMusicTaskbar Post-Install Starting ==="
 Write-Log "Flags: Update=$Update InstallDeps=$InstallDeps PatchPear=$PatchPear EnableAutostart=$EnableAutostart InstallKodi=$InstallKodi InstallAdminHotkeys=$InstallAdminHotkeys LaunchAll=$LaunchAll DryRun=$DryRun"
 
-# 1. Check & optionally install prerequisites via winget
+# 1. The secret that the parts of the widget sign their requests with. The bridge makes it too, but the plugin needs it
+# for the browser extension also on a PC without Node.js.
+# A browser names an extension that was loaded from a folder ("Load unpacked") after the path of that folder.
+function Get-FolderExtensionId([string]$Folder) {
+    $path = $Folder.Substring(0, 1).ToUpperInvariant() + $Folder.Substring(1)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = $sha.ComputeHash([Text.Encoding]::Unicode.GetBytes($path)) } finally { $sha.Dispose() }
+    return -join ($hash[0..15] | ForEach-Object { [char](97 + ($_ -shr 4)); [char](97 + ($_ -band 15)) })
+}
+
+$authScript = Join-Path $RainmeterAppData "ytm_auth.ps1"
+if ((Test-Path $authScript) -and -not $DryRun) {
+    try {
+        . $authScript
+        Initialize-YtmSecret (Join-Path $RainmeterAppData ".bridge_token")
+        # Besides the extension from the store, the widget answers only to those in this list: here the copy that Setup puts on this PC
+        $listFile = Join-Path $RainmeterAppData "ytm_dev_extensions.txt"
+        $list = if (Test-Path $listFile) { @([IO.File]::ReadAllLines($listFile)) } else { @() }
+        $ownCopy = Get-FolderExtensionId (Join-Path $InstallRoot "extension")
+        if ($list -notcontains $ownCopy) { [IO.File]::WriteAllLines($listFile, [string[]]($list + $ownCopy)) }
+    } catch { Write-Log "The secret of the widget could not be saved: $($_.Exception.Message)" "WARN" }
+}
+
+# 1b. Check & optionally install prerequisites via winget
 $rmExe = Find-RainmeterExe
 $nodeExe = Find-NodeExe
 $pearRes = Find-PearResourcesDir
@@ -240,8 +216,10 @@ if ($InstallDeps -and -not $Update) {
     }
 }
 
-# 2. Ensure WebNowPlaying.dll plugin is installed
-Ensure-WebNowPlayingPlugin | Out-Null
+# 2. Setup itself brings the plugin for browsers. Nothing is fetched here: the file would come from somewhere else, unchecked.
+if (-not (Test-Path (Join-Path $RainmeterAppData "Plugins\WebNowPlaying.dll")) -and -not (Test-Path "$env:ProgramFiles\Rainmeter\Plugins\WebNowPlaying.dll")) {
+    Write-Log "WebNowPlaying.dll is missing, so the widget will not show players in the browser. Run Setup again." "WARN"
+}
 
 # 2b. Apply WallpaperMode chosen in installer wizard into Settings.inc (preserving UTF-16 LE BOM & all other user settings)
 if ($WallpaperMode) {
@@ -336,14 +314,17 @@ if ($InstallKodi -or $InstallElementum) {
     }
 }
 
-# 6. Optional Admin Hotkeys scheduled task
-if ($InstallAdminHotkeys) {
-    $hkScript = Join-Path $RainmeterAppData "EnableAdminGameHotkeys.cmd"
-    if (Test-Path $hkScript) {
-        Write-Log "Registering YTMHotkeys Admin scheduled task via $hkScript"
-        if (-not $DryRun) {
-            Start-Process -FilePath "cmd.exe" -ArgumentList "/c", "`"$hkScript`"" -Verb RunAs -Wait -ErrorAction SilentlyContinue
-        }
+# 6. The helper for games that run as administrator
+$helperScript = Join-Path $RainmeterAppData "AdminGameHotkeys.ps1"
+if ((Test-Path $helperScript) -and -not $DryRun) {
+    $helper = & $helperScript
+    if ($InstallAdminHotkeys -and $helper -ne "on") {
+        Write-Log "Setting up the helper for games that run as administrator; Windows asks for permission..."
+        & $helperScript -Enable | ForEach-Object { Write-Log "  $_" }
+    } elseif ($helper -in "outdated", "unsafe") {
+        # Nobody may be at the computer during a silent update, so Setup does not wait for the answer
+        Write-Log "The helper for games that run as administrator is an older one; asking whether to replace it." "WARN"
+        Start-Process -FilePath "$system\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", "`"$helperScript`"", "-Offer" -WindowStyle Hidden
     }
 }
 
@@ -356,13 +337,13 @@ if ($LaunchAll -and -not $DryRun) {
         Write-Log "YouTube Music was not running before the update; leaving it closed."
     } elseif (Test-Path $ytmVbs) {
         Write-Log "Starting YouTube Music (Pear Desktop) in background..."
-        Start-Process -FilePath "wscript.exe" -ArgumentList "//B", "`"$ytmVbs`"" -WindowStyle Hidden
+        Start-Process -FilePath "$system\wscript.exe" -ArgumentList "//B", "`"$ytmVbs`"" -WindowStyle Hidden
         Start-Sleep -Seconds 2
     }
 
     if (Test-Path $bridgeVbs) {
         Write-Log "Starting YTMusicTaskbar bridge..."
-        Start-Process -FilePath "wscript.exe" -ArgumentList "//B", "`"$bridgeVbs`"" -WindowStyle Hidden
+        Start-Process -FilePath "$system\wscript.exe" -ArgumentList "//B", "`"$bridgeVbs`"" -WindowStyle Hidden
         Start-Sleep -Seconds 1
     }
 
@@ -392,14 +373,15 @@ if ($LaunchAll -and -not $DryRun) {
     # On first-time Pear Desktop install (no Google cookies yet), open Pear window once so user can sign in
     if ($needsFirstLogin) {
         Write-Log "No Google sign-in detected in Pear Desktop; opening Pear Desktop window for one-time sign-in..."
-        for ($i = 0; $i -lt 10; $i++) {
+        for ($i = 0; $i -lt 20; $i++) {
             try {
-                $resp = Invoke-RestMethod -Method Post -Uri "http://127.0.0.1:26538/api/v1/show-window" -TimeoutSec 2 -ErrorAction Stop
-                Write-Log "Opened Pear Desktop sign-in window."
-                break
-            } catch {
-                Start-Sleep -Seconds 1
-            }
+                if ((Invoke-YtmBridge "/status" -Method GET -TimeoutMs 2000 | ConvertFrom-Json).pear.alive) {
+                    Invoke-YtmBridge "/cmd?c=SHOWWIN" | Out-Null
+                    Write-Log "Opened Pear Desktop sign-in window."
+                    break
+                }
+            } catch {}
+            Start-Sleep -Seconds 1
         }
     }
 }

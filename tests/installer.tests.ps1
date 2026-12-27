@@ -58,9 +58,15 @@ function Wait-For([scriptblock]$check) {
   }
   return $false
 }
-function Get-BridgeStatus {
-  try { return Invoke-RestMethod "http://127.0.0.1:26539/status" -TimeoutSec 2 } catch { return $null }
+# Versions up to 2.5.1 answer everybody, the newer ones only questions that are signed with the secret of the widget
+. "$repoRoot\bridge\ytm_auth.ps1"
+function Get-BridgeStatus([switch]$Unsigned) {
+  try {
+    if ($Unsigned -or -not (Test-Path "$data\.bridge_token")) { return Invoke-RestMethod "http://127.0.0.1:26539/status" -TimeoutSec 2 }
+    return Invoke-YtmBridge "/status" -Method GET -TimeoutMs 2000 | ConvertFrom-Json
+  } catch { return $null }
 }
+function Test-BridgeRuns { return [bool](Get-NetTCPConnection -LocalPort 26539 -State Listen -ErrorAction SilentlyContinue) }
 # The queue plugin opens this port, so the widget is there and its plugin has loaded
 function Test-WidgetLoaded {
   $owner = Get-NetTCPConnection -LocalPort 8975 -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty OwningProcess
@@ -74,7 +80,7 @@ function Invoke-Uninstall([string]$log) {
   return Invoke-Setup "$app\unins000.exe" @("/LOG=`"$logs\uninstall-$log`"")
 }
 function Get-LeftFiles {
-  $places = @("$data\ytm_*", "$data\YTMHotkeys.exe*", "$data\*.cmd", "$data\*.mjs", $app, $skin, $launcher, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YTMusicTaskbar", "$data\Plugins\*.keep") + @($plugins | ForEach-Object { "$data\Plugins\$_" })
+  $places = @("$data\ytm_*", "$data\.bridge_token*", "$data\YTMHotkeys.exe*", "$data\*.cmd", "$data\*.mjs", "$data\*.ps1", $app, $skin, $launcher, "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\YTMusicTaskbar", "$data\Plugins\*.keep") + @($plugins | ForEach-Object { "$data\Plugins\$_" })
   $left = @(Get-Item $places -Force -ErrorAction SilentlyContinue)
   $left += @($left | Where-Object { $_.PSIsContainer } | Get-ChildItem -Recurse -Force)
   return ($left | ForEach-Object { $_.FullName }) -join ", "
@@ -125,6 +131,7 @@ try {
   $lastRun = ([IO.File]::ReadAllText($installLog) -split "Post-Install Starting")[-1]
   Assert-True ($lastRun -match "Update=True" -and $lastRun -match "Post-Install Finished") "the last step ran as an update, to its end"
   Assert-True (Wait-For { (Get-BridgeStatus).version -eq $new.version }) "the bridge runs again, in the new version"
+  Assert-True (-not (Get-BridgeStatus -Unsigned)) "it does not answer a program that cannot sign its question"
   if ($hasRainmeter) { Assert-True (Wait-For { Test-WidgetLoaded }) "the widget runs again" }
 } finally {
   Stop-Process -Id $busy.Id -Force -ErrorAction SilentlyContinue
@@ -144,20 +151,32 @@ if ($hasRainmeter) {
   Assert-True ((Test-WidgetLoaded) -and (Test-SkinShown "$skin\Queue\Queue.ini") -and (Test-SkinShown $other)) "the widget, its queue and the other skin are shown"
 }
 Assert-Eq (Invoke-Uninstall "3.log") 0 "the uninstaller ends without an error"
-Assert-True (-not (Get-BridgeStatus)) "the bridge is stopped"
+Assert-True (-not (Test-BridgeRuns)) "the bridge is stopped"
 Assert-NothingLeft
 Assert-True (Test-Path "$data\Plugins\WebNowPlaying.dll") "WebNowPlaying stays, because other skins use it"
 if ($hasRainmeter) {
   Assert-True (Wait-For { Test-SkinShown $other }) "Rainmeter shows the other skin again"
 
-  Write-Host "=== 4. The same without another skin ==="
+  Write-Host "=== 4. The same without another skin, but with Kodi ==="
   & $rainmeter !Quit
   Wait-Process -Name Rainmeter -Timeout 10 -ErrorAction SilentlyContinue
   Remove-Item "$skins\Other" -Recurse
-  Assert-Eq (Invoke-Setup $NewSetup @("/COMPONENTS=core")) 0 "Setup ends without an error"
+  $kodi = "$env:APPDATA\Kodi"
+  $hasKodi = Test-Path $kodi
+  if (-not $hasKodi) {
+    New-Item -ItemType Directory -Force "$kodi\userdata" | Out-Null
+    Set-Content "$kodi\userdata\guisettings.xml" '<settings version="2"><setting id="services.esenabled">false</setting></settings>' -Encoding Ascii
+  }
+  function Get-KodiState { return "$(Test-Path "$kodi\addons\script.ytmusictaskbar.pip\addon.xml") $(([xml](Get-Content "$kodi\userdata\guisettings.xml" -Raw)).settings.setting.InnerText)" }
+  Assert-Eq (Invoke-Setup $NewSetup @($(if ($hasKodi) { "/COMPONENTS=core" } else { "/COMPONENTS=core,kodi" }))) 0 "Setup ends without an error"
   Assert-True (Wait-For { Test-WidgetLoaded }) "the widget runs"
+  if (-not $hasKodi) { Assert-Eq (Get-KodiState) "True true" "Kodi has the add-on and lets the bridge in" }
   Assert-Eq (Invoke-Uninstall "4.log") 0 "the uninstaller ends without an error"
   Assert-NothingLeft
+  if (-not $hasKodi) {
+    Assert-Eq (Get-KodiState) "False false" "Kodi is as it was before"
+    Remove-Item $kodi -Recurse
+  }
   Start-Sleep -Seconds 2
   Assert-True (-not (Get-Process Rainmeter -ErrorAction SilentlyContinue)) "Rainmeter stays closed, because it has nothing to show"
   # Rainmeter 5.0.1 crashes when the only skin folder has no skin in it
@@ -166,6 +185,14 @@ if ($hasRainmeter) {
   Assert-True (-not $p.WaitForExit(4000)) "Rainmeter does not crash at its next start"
   Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 }
+
+Write-Host "=== 5. An installation for all users, which was possible up to 2.5.1, is updated ==="
+Assert-Eq (Invoke-Setup $OldSetup @("/ALLUSERS", "/COMPONENTS=core")) 0 "Setup ends without an error"
+Assert-Eq (Invoke-Setup $NewSetup) 0 "the update ends without an error"
+$lastRun = ([IO.File]::ReadAllText($installLog) -split "Post-Install Starting")[-1]
+Assert-True ($lastRun -match "Update=True InstallDeps=False PatchPear=False EnableAutostart=False InstallKodi=False") "it counts as an update and brings no other components"
+Assert-Eq (Invoke-Uninstall "5.log") 0 "the uninstaller ends without an error"
+Assert-NothingLeft
 
 if ($fail) {
   foreach ($file in Get-ChildItem $logs -Filter *.log) { Write-Host "`n--- $($file.Name) ---"; Get-Content $file.FullName }

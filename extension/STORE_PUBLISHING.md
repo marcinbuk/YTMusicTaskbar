@@ -13,10 +13,16 @@ powershell -ExecutionPolicy Bypass -File .\extension\build_extension.ps1
 The package is written to:
 
 ```text
-dist\YTMusicTaskbar-Bridge-v1.2.1.zip
+dist\YTMusicTaskbar-Bridge-v1.3.0.zip
 ```
 
 The version in the filename comes from `manifest.json`. The release workflow in GitHub Actions builds it too when it is started by hand (Actions -> Build & Release Installer -> Run workflow).
+
+### What's new in 1.3
+
+1.3.0 is about security. The extension pairs with the widget at the first connection and talks only to that widget afterwards; the popup says when another program answers, and **Pair again** starts over (needed once after the widget was removed and installed again). Messages from ads and other frames in a page are ignored, a tab can report only the site it is on, and artwork is fetched only from the sites' image servers. It still works with widgets up to 2.5.1, which cannot pair. No new permissions, sites, or network requests. It also includes 1.2.1.
+
+To test a copy that did not come from the Chrome Web Store, add its ID (from `chrome://extensions`) as a line to `%APPDATA%\Rainmeter\ytm_dev_extensions.txt`: the widget answers only to the extension from the store and to the IDs in this file.
 
 ### What's new in 1.2
 
@@ -36,7 +42,7 @@ Compared with 1.0.0:
 ## 2. Submit or update in a browser store
 
 - **Chrome Web Store (published):** [YTMusicTaskbar Bridge](https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak) — upload new ZIPs via the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devconsole) (Package → Upload new package).
-- **Microsoft Edge Add-ons:** [Partner Center](https://partner.microsoft.com/dashboard/microsoftedge)
+- **Microsoft Edge Add-ons:** [Partner Center](https://partner.microsoft.com/dashboard/microsoftedge) — not used so far; Edge installs the extension from the Chrome Web Store too. This store would give the extension another ID, which the widget does not answer until it is added in `plugins/src/YTMQueue.c` (`EXTENSION_ID`) and `bridge/ytm_auth.mjs`.
 
 The live Chrome Web Store listing URL is configured as the default `ExtStoreUrl` in `installer/YTMusicTaskbar.iss`, so the installer Finish page opens the store listing directly.
 
@@ -50,7 +56,7 @@ The texts below are the same as in `CHROMEWEBSTORE.md`; change both together. Re
 
 ### Permission justifications
 
-- **`storage`:** Saves the user's preferences locally in the browser (which supported media sites are enabled, artist name cleanup toggle, desktop-player priority, and a 6-hour cache of the latest GitHub release version for the popup's update indicator) and preserves the active site and Picture-in-Picture status across background worker restarts.
+- **`storage`:** Saves the user's preferences locally in the browser (which supported media sites are enabled, artist name cleanup toggle, desktop-player priority, and a 6-hour cache of the latest GitHub release version for the popup's update indicator), keeps the key by which the extension recognizes the widget on this PC, and preserves the active site and Picture-in-Picture status across background worker restarts.
 - **Host permissions:** The service worker fetches artwork thumbnails from supported media platforms’ image CDNs, resizes them locally with `OffscreenCanvas`, and passes them to the desktop widget over localhost. It does not send requests to a YTMusicTaskbar analytics or backend service.
 - **Content scripts:** Run only on the supported media player sites listed in `manifest.json`. They read playback state and pass playback controls between the page and the local desktop widget.
 - **Remote code:** No. JavaScript is included in the extension package.

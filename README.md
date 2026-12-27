@@ -42,22 +42,27 @@ Open the extension’s popup to see whether the widget is connected. If the widg
 
 ## Kodi Picture-in-Picture
 
-Kodi PiP is an optional installer component. It turns Kodi’s own video window into a small, always-on-top window, so the video keeps playing while you use other apps. You can install or repair Kodi and its add-on later from the YTMusicTaskbar shortcut in the Start menu. Elementum, Elementum Burst, and TMDb Helper are optional extras.
+Kodi PiP is an optional installer component. It turns Kodi’s own video window into a small, always-on-top window, so the video keeps playing while you use other apps. You can install or repair Kodi and its add-on later from the YTMusicTaskbar shortcut in the Start menu.
+
+The widget controls Kodi through Kodi’s own setting **Allow remote control from applications on this system**, which the installer turns on. Kodi has no password for it, so other programs on your PC can then control Kodi, too. Uninstalling YTMusicTaskbar puts the setting back.
+
+Elementum, Elementum Burst, and TMDb Helper are optional extras by other authors. The installer downloads fixed versions of them, checks each file, and allows unknown sources in Kodi so that Kodi can update them.
 
 The PiP add-on is also available as a standalone ZIP in [Releases](https://github.com/marcinbuk/YTMusicTaskbar/releases/latest). For controls and manual installation steps, see the [Kodi add-on guide](kodi/script.ytmusictaskbar.pip/README.md).
 
 ## Updates, settings, and support
 
 - **Updates:** Automatic checks run about every 12 hours. Set `AutoUpdate` in `Settings.inc` to `Auto`, `Prompt`, or `Off`, or choose **Check for updates** from the widget menu.
+- **Updating YouTube Music:** The installer turns off the app’s own updates, because each of them would undo the background start, playlists, and shuffle that the widget adds. To update the app, install its new version and then run `ReapplyPearPatches.cmd` in `%APPDATA%\Rainmeter`.
 - **Settings:** Right-click the widget and choose **Widget settings**, or open `Settings.inc` from the Start menu. Your `Settings.inc` and `Local.inc` are preserved during updates.
 - **Lyrics:** Lyrics come from YouTube Music. For songs it has no timed lyrics for, the widget also looks on [LRCLIB](https://lrclib.net). Add `LyricsLrclib=0` to `Settings.inc` to skip LRCLIB, or `Lyrics=0` to turn lyrics off.
-- **Uninstall:** Go to **Windows Settings → Apps → Installed apps → YTMusicTaskbar → Uninstall**. Rainmeter, Node.js, and YouTube Music stay installed, because other things may use them. Remove them in the same list if you don’t need them.
+- **Uninstall:** Go to **Windows Settings → Apps → Installed apps → YTMusicTaskbar → Uninstall**. Rainmeter, Node.js, and YouTube Music stay installed, because other things may use them. Remove them in the same list if you don’t need them. YouTube Music and Kodi get their earlier settings back, and Kodi loses the PiP add-on.
 - **Report a problem:** Choose **Report a bug or send logs…** from the widget menu. The tool removes sensitive values from diagnostic logs, saves a ZIP on your Desktop, and opens an issue form. Review the report and submit it yourself.
 - **Need help or have an idea?** [Report a bug](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=bug_report.yml), [suggest a feature](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=feature_request.yml), or [ask for help](https://github.com/marcinbuk/YTMusicTaskbar/issues/new?template=question.yml). Please check existing issues first.
 
 ## Privacy and license
 
-The widget and extension exchange playback data over localhost. Some optional features connect to GitHub for updates, look up song lyrics on YouTube Music and LRCLIB, or download Kodi add-ons from their project repositories. YTMusicTaskbar has no telemetry or project-run account service. Read the full [privacy policy](PRIVACY.md).
+The widget and extension exchange playback data over localhost. Some optional features connect to GitHub for updates, look up song lyrics on YouTube Music and LRCLIB, or download Kodi add-ons from GitHub and Kodi’s own server. YTMusicTaskbar has no telemetry or project-run account service. Read the full [privacy policy](PRIVACY.md).
 
 YTMusicTaskbar is open source under the [MIT License](LICENSE). See [third-party notices](THIRD_PARTY_NOTICES.md) and the [plugin build guide](plugins/src/README.md) for component and source details.
 

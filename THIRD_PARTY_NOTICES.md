@@ -5,7 +5,7 @@ YTMusicTaskbar integrates with or builds upon the following third-party open-sou
 1. **WebNowPlaying-Rainmeter (`WebNowPlaying.dll`, x64)**
    - Repository: https://github.com/keifufu/WebNowPlaying-Rainmeter
    - License: MIT License (Copyright keifufu & tjhrulz)
-   - Note: Required by `skin/@Resources/Sources.inc`. Bundled automatically in the Windows x64 one-file installer (`YTMusicTaskbar-Setup-v*.exe`) and downloaded automatically from the official GitHub release if missing. Must match Rainmeter's architecture (64-bit x64).
+   - Note: Required by `skin/@Resources/Sources.inc`. Bundled in the installer (`YTMusicTaskbar-Setup-v*.exe`), never downloaded. The file and its license are in `installer/third_party/WebNowPlaying/`; the README there says how it differs from the official download. Must match Rainmeter's architecture (64-bit x64).
 
 2. **WebNowPlaying-Redux (Browser Adapter Base)**
    - Repository: https://github.com/keifufu/WebNowPlaying-Redux
@@ -21,7 +21,7 @@ YTMusicTaskbar integrates with or builds upon the following third-party open-sou
    - License: MIT License
    - Note: Installed via official `winget` package when selected; patched locally on-device by `bridge/patch_pear_asar.mjs` with automatic `.orig` backup and `--restore` support on uninstall.
 
-5. **Optional Kodi Ecosystem Addons** (downloaded directly from official upstream GitHub releases only when the user selects the Kodi / Elementum components):
+5. **Optional Kodi Ecosystem Addons** (only when the user selects the Kodi / Elementum components; Kodi comes from `winget`, the add-ons come in fixed versions with a known SHA-256 from GitHub and Kodi's own server):
    - **Kodi** (`XBMCFoundation.Kodi`, GPLv2) — https://kodi.tv/
    - **Elementum** (`elgatito/plugin.video.elementum`, GPLv3) — https://github.com/elgatito/plugin.video.elementum
    - **Elementum Burst** (`elgatito/script.elementum.burst`) — https://github.com/elgatito/script.elementum.burst

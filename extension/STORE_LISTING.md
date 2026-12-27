@@ -27,11 +27,10 @@ What you get
 • Live lyrics for YouTube Music songs: hover over the title to see the line being sung.
 • Album art as your wallpaper while music plays. You can turn it off.
 
-New in 1.2
-• The popup has the same look as the widget, in dark and light mode.
-• It shows how far the current song or video has played.
-• All supported sites are in one list, each with its own switch.
-• Search from the widget works again on Twitch, and in tabs that are open but not playing.
+New in 1.3
+• The extension and the widget recognize each other, so another program can't pose as the widget.
+• Ads and other frames inside a page can't control your player.
+• YouTube players inside other pages follow the YouTube switch in the popup.
 
 Get started
 1. Add this extension.
@@ -65,11 +64,10 @@ Co dostajesz
 • Tekst piosenki na żywo w YouTube Music: najedź na tytuł i zobacz śpiewany wers.
 • Okładka jako tapeta, gdy gra muzyka. Można ją wyłączyć.
 
-Nowości w 1.2
-• Okienko rozszerzenia wygląda jak widżet, w trybie ciemnym i jasnym.
-• Pokazuje, ile bieżącej piosenki lub filmu już minęło.
-• Wszystkie obsługiwane serwisy są na jednej liście, każdy z własnym przełącznikiem.
-• Wyszukiwanie z widżetu znów działa na Twitchu i w kartach, które są otwarte, ale nic nie grają.
+Nowości w 1.3
+• Rozszerzenie i widżet rozpoznają się nawzajem, więc inny program nie może podać się za widżet.
+• Reklamy i inne ramki na stronie nie mogą sterować odtwarzaczem.
+• Odtwarzacze YouTube na innych stronach słuchają przełącznika YouTube w okienku.
 
 Jak zacząć
 1. Dodaj to rozszerzenie.

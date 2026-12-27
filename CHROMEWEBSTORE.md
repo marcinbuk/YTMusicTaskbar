@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — YTMusicTaskbar Bridge
 
-> Last Updated: 2026-12-22
+> Last Updated: 2026-12-27
 
 ## Store Listing
 
@@ -24,11 +24,10 @@ What you get
 • Live lyrics for YouTube Music songs: hover over the title to see the line being sung.
 • Album art as your wallpaper while music plays. You can turn it off.
 
-New in 1.2
-• The popup has the same look as the widget, in dark and light mode.
-• It shows how far the current song or video has played.
-• All supported sites are in one list, each with its own switch.
-• Search from the widget works again on Twitch, and in tabs that are open but not playing.
+New in 1.3
+• The extension and the widget recognize each other, so another program can't pose as the widget.
+• Ads and other frames inside a page can't control your player.
+• YouTube players inside other pages follow the YouTube switch in the popup.
 
 Get started
 1. Add this extension.
@@ -83,7 +82,7 @@ English (Polish localization also bundled via `_locales/pl`)
 
 | Permission | Type | Justification |
 |------------|------|---------------|
-| `storage` | permissions | Saves the user's preferences locally in the browser (which supported media sites are enabled, artist name cleanup toggle, desktop-player priority, and a 6-hour cache of the latest GitHub release version for the popup's update indicator) and preserves the active site and Picture-in-Picture status across background worker restarts. |
+| `storage` | permissions | Saves the user's preferences locally in the browser (which supported media sites are enabled, artist name cleanup toggle, desktop-player priority, and a 6-hour cache of the latest GitHub release version for the popup's update indicator), keeps the key by which the extension recognizes the widget on this PC, and preserves the active site and Picture-in-Picture status across background worker restarts. |
 | `https://*.ytimg.com/*` | host_permissions | Downloads YouTube and YouTube Music video/album artwork thumbnails so the extension can resize them locally and display them in the taskbar widget and queue panel. |
 | `https://*.googleusercontent.com/*` | host_permissions | Downloads YouTube Music album and playlist artwork thumbnails for local display in the taskbar widget. |
 | `https://*.ggpht.com/*` | host_permissions | Downloads YouTube channel and playlist artwork thumbnails for local display in the taskbar widget. |
@@ -149,7 +148,8 @@ https://github.com/marcinbuk/YTMusicTaskbar
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.2.1 | 2026-12-22 | Search from the widget: a result opens in the tab that found it, a search that fails says so, and an idle tab no longer clears what is being typed. A site turned off leaves the widget at once. The popup offers an extension update only when the store already has it. Checkboxes are easier to see, and keyboard focus and screen reader labels are better. No new permissions. Includes 1.2.0. | Draft |
+| 1.3.0 | 2026-12-27 | Security: the extension pairs with the widget at the first connection and talks only to that widget afterwards; the popup says when another program answers. Messages from ads and other frames in a page are ignored, a tab can report only the site it is on, and artwork is fetched only from the sites' image servers. Works with older widgets too. No new permissions. Includes 1.2.1. | GitHub release v2.6.0 |
+| 1.2.1 | 2026-12-22 | Search from the widget: a result opens in the tab that found it, a search that fails says so, and an idle tab no longer clears what is being typed. A site turned off leaves the widget at once. The popup offers an extension update only when the store already has it. Checkboxes are easier to see, and keyboard focus and screen reader labels are better. No new permissions. Includes 1.2.0. | Published |
 | 1.2.0 | 2026-12-22 | Popup redrawn in the widget's look for dark and light mode: progress of the current song or video, supported sites as one list of checkboxes, shorter texts. Search from the widget fixed for tabs that are not playing, Twitch, and SoundCloud when signed out. No new permissions. Includes 1.1.5 and 1.1.4. | GitHub release v2.5.0 (in 1.2.1) |
 | 1.1.5 | 2026-12-21 | Popup on/off switches for Pandora, Radio Addict, VK and Yandex Music, which the extension already supported. Includes the unpublished 1.1.4. | Not published (in 1.2.0) |
 | 1.1.4 | 2026-12-21 | Added service worker lifecycle handlers (`onInstalled`, `onStartup`), session state preservation across worker restarts, `async/await` storage and messaging cleanup, `window` source verification on page bridge messages, and fixed repeat capability check. | Not published (in 1.1.5) |

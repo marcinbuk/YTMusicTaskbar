@@ -2,6 +2,14 @@ name: Build & Release Installer
 
 # Manual only: Actions -> "Build & Release Installer" -> Run workflow. Pushing a tag starts nothing.
 # Releases are normally built on a local machine with installer/build_installer.ps1.
+#
+# The job that runs the scripts of this repository and other people's programs may only read. Publishing is a job of its
+# own: it runs nothing from the repository, works only on main, and waits for the approval that the environment "release"
+# asks for (Settings -> Environments -> release -> Required reviewers; without that setting nobody is asked). It makes
+# a draft, because the signature is made on the maintainer's computer (installer/sign_release.ps1).
+#
+# Text from outside, such as the inputs and the names of branches, reaches the scripts only as environment variables:
+# written into a script with the double braces it would become a part of its code (tests/workflows.test.mjs).
 on:
   workflow_dispatch:
     inputs:
@@ -10,7 +18,7 @@ on:
         required: false
         default: ""
       publish:
-        description: "Publish a GitHub Release (tag v<version>) with the built files"
+        description: "Make a draft GitHub Release (tag v<version>) with the built files; only on main"
         type: boolean
         required: false
         default: false
@@ -20,103 +28,116 @@ on:
         default: "https://chromewebstore.google.com/detail/ytmusictaskbar-bridge/pahklfafaclenfchmekchpddimkffmak"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-windows:
     runs-on: windows-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
 
       - name: Syntax-check JavaScript files
         shell: pwsh
         run: |
-          $files = @(
-            "bridge/ytm_pear_bridge.mjs",
-            "bridge/ytm_extras.mjs",
-            "bridge/patch_pear_asar.mjs",
-            "extension/ytmusic-taskbar-bridge/sw.js",
-            "extension/ytmusic-taskbar-bridge/content.js",
-            "extension/ytmusic-taskbar-bridge/injected.js",
-            "extension/ytmusic-taskbar-bridge/popup.js"
-          )
-          foreach ($f in $files) {
-            node --check $f
+          foreach ($f in Get-ChildItem bridge\*.mjs, extension\ytmusic-taskbar-bridge\*.js) {
+            node --check $f.FullName
             if ($LASTEXITCODE -ne 0) { exit 1 }
-            Write-Host "Syntax OK: $f"
+            Write-Host "Syntax OK: $($f.Name)"
           }
 
       - name: Verify version and plugin consistency
         shell: pwsh
         run: |
-          node --test tests/version_sync.test.mjs tests/plugin_names.test.mjs
+          node --test tests/version_sync.test.mjs tests/plugin_names.test.mjs tests/workflows.test.mjs
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - name: Determine release version (from version.json)
         id: ver
         shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
+          if ($env:PUBLISH -eq "true" -and $env:GITHUB_REF -ne "refs/heads/main") { throw "Only main can be published, and this is $env:GITHUB_REF" }
           $verJson = ((Get-Content -Path "version.json" -Raw -Encoding UTF8 | ConvertFrom-Json).version).Trim() -replace '^[vV]', ''
-          if (-not $verJson) { throw "version.json has no 'version' field" }
-          $v = "${{ github.event.inputs.version }}".Trim() -replace '^[vV]', ''
-          if (-not $v -and "${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -match "^v(.+)$") { $v = $Matches[1] }
+          if ($verJson -notmatch '^\d+\.\d+\.\d+$') { throw "version.json has no 'version' field of the form 1.2.3" }
+          $v = "$env:INPUT_VERSION".Trim() -replace '^[vV]', ''
+          if (-not $v -and $env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -match "^v(.+)$") { $v = $Matches[1] }
           if (-not $v) { $v = $verJson }
-          if ($v -ne $verJson) {
-            throw "Requested version '$v' does not match version.json ('$verJson'). Update version.json first."
+          if ($v -cne $verJson) {
+            throw "The requested version does not match version.json ('$verJson'). Update version.json first."
           }
-          "version=$v" >> $env:GITHUB_OUTPUT
-          Write-Host "Building version: $v (from version.json)"
+          "version=$verJson" >> $env:GITHUB_OUTPUT
+          Write-Host "Building version: $verJson (from version.json)"
 
       - name: Build extension ZIP, Kodi add-on ZIP and Inno Setup installer (.exe)
         shell: powershell
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          STORE_URL: ${{ inputs.ext_store_url }}
         run: |
           # Named parameters need a hashtable: an array passes "-Version" as a value, not as a name
-          $storeUrl = "${{ github.event.inputs.ext_store_url }}"
-          $buildParams = @{ Version = "${{ steps.ver.outputs.version }}" }
-          if ($storeUrl) { $buildParams.ExtStoreUrl = $storeUrl }
+          $buildParams = @{ Version = $env:VERSION }
+          if ($env:STORE_URL) { $buildParams.ExtStoreUrl = $env:STORE_URL }
           & .\installer\build_installer.ps1 @buildParams
-          $exe = "dist\YTMusicTaskbar-Setup-v${{ steps.ver.outputs.version }}.exe"
+          $exe = "dist\YTMusicTaskbar-Setup-v$env:VERSION.exe"
           if (-not (Test-Path $exe)) { throw "Expected installer $exe was not built" }
 
       - name: Generate SHA-256 checksums
-        shell: pwsh
+        shell: powershell
         run: |
-          Get-ChildItem dist\* | ForEach-Object {
-            $h = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$h  $($_.Name)"
-          } | Set-Content -Path dist\SHA256SUMS.txt -Encoding UTF8
+          & .\installer\sign_release.ps1 -SumsOnly
           Get-Content dist\SHA256SUMS.txt
-
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: YTMusicTaskbar-v${{ steps.ver.outputs.version }}
-          path: dist/*
 
       - name: Release notes (docs/releases/v<version>.md, when there is one)
         shell: pwsh
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
         run: |
-          $src = "docs/releases/v${{ steps.ver.outputs.version }}.md"
+          $src = "docs/releases/v$env:VERSION.md"
           if (Test-Path $src) { Copy-Item $src release-notes.md } else { Set-Content release-notes.md "" }
 
-      - name: Publish GitHub Release (when "publish" is ticked)
-        if: inputs.publish
-        uses: softprops/action-gh-release@v2
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          tag_name: v${{ steps.ver.outputs.version }}
-          target_commitish: ${{ github.sha }}
-          body_path: release-notes.md
-          generate_release_notes: true
-          files: |
-            dist/YTMusicTaskbar-Setup-v*.exe
-            dist/YTMusicTaskbar-Bridge-v*.zip
-            dist/script.ytmusictaskbar.pip-*.zip
-            dist/SHA256SUMS.txt
+          name: YTMusicTaskbar-v${{ steps.ver.outputs.version }}
+          path: |
+            dist/*
+            release-notes.md
+
+  publish:
+    needs: build-windows
+    if: inputs.publish && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built files
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: YTMusicTaskbar-v${{ needs.build-windows.outputs.version }}
+          path: files
+
+      - name: Make the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build-windows.outputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          cd files/dist
+          sha256sum --check --strict SHA256SUMS.txt
+          gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "v$VERSION" --notes-file ../release-notes.md \
+            "YTMusicTaskbar-Setup-v$VERSION.exe" YTMusicTaskbar-Bridge-v*.zip script.ytmusictaskbar.pip-*.zip SHA256SUMS.txt
+          echo "Draft made. Sign it before publishing: installer/sign_release.ps1, see docs/RELEASE_CHECKLIST.md" >> "$GITHUB_STEP_SUMMARY"
